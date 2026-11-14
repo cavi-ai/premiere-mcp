@@ -2,6 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+![Premiere MCP in 14 seconds: describe the cut and Premiere Pro makes it; trim, slip, split and speed-change clips; add transitions, fades and Lumetri color; export a ProRes 422 HQ master](docs/hero.webp)
+
 MCP server for Adobe Premiere Pro on macOS. It runs ExtendScript in Premiere Pro through an Adobe Bridge
 BridgeTalk relay, exposes the common Premiere Pro operations as 42 typed tools, and cuts a clip list into
 a new project with transitions and a ProRes 422 HQ master.
