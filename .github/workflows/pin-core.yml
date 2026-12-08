@@ -6,8 +6,6 @@ on:
       version:
         description: cavi-mcp-core version to lock; the newest when empty
         required: false
-  repository_dispatch:
-    types: [core-released]
 
 permissions: {}
 
@@ -17,20 +15,26 @@ concurrency:
 
 jobs:
   pin:
-    runs-on: ubuntu-latest
+    runs-on: linux-x64
     timeout-minutes: 10
     permissions:
-      contents: write # push the pin branch
-      pull-requests: write # open the pin pull request
-      actions: write # start CI on the pin branch
+      contents: read
     steps:
+      # The token pushes the pin branch and opens the pull request, which starts CI.
+      - name: Require CONSUMER_DISPATCH_TOKEN
+        env:
+          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
+        run: test -n "$TOKEN" || { echo "::error::Add the CONSUMER_DISPATCH_TOKEN secret"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          token: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.15"
+          enable-cache: true
       - id: sync
         env:
-          VERSION: ${{ github.event.client_payload.version || inputs.version }}
+          VERSION: ${{ inputs.version }}
         run: |
           locked() {
             python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("uv.lock", "rb"))["package"] if p["name"] == "cavi-mcp-core"))'
@@ -46,23 +50,29 @@ jobs:
           fi
       - if: steps.sync.outputs.branch
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
           BRANCH: ${{ steps.sync.outputs.branch }}
           TITLE: ${{ steps.sync.outputs.title }}
           BODY: ${{ steps.sync.outputs.body }}
         run: |
+          set -euo pipefail
           if git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null; then
             echo "$BRANCH already proposed"; exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          api() { curl -fsS -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' "$@"; }
+          repo="$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY"
+          git config user.name "cavi-ai pin bot"
+          git config user.email "pin-bot@noreply.cavi-ai.xyz"
           git switch -c "$BRANCH"
           git add uv.lock
           git commit -q -m "$TITLE"
           git push -q origin "$BRANCH"
-          for old in $(gh pr list --state open --json number,headRefName -q '.[] | select(.headRefName | startswith("bot/pin-core-")) | .number'); do
-            gh pr close "$old" --delete-branch --comment "Superseded by a newer cavi-mcp-core pin."
-          done
-          gh pr create --head "$BRANCH" --title "$TITLE" --body "$BODY"
-          # A pull request opened with the workflow token starts no workflow, so CI is started on its branch.
-          gh workflow run ci.yml --ref "$BRANCH"
+          api "$repo/pulls?state=open&limit=50" \
+            | jq -r --arg b "$BRANCH" '.[] | select((.head.ref | startswith("bot/pin-core-")) and .head.ref != $b) | "\(.number) \(.head.ref)"' \
+            | while read -r old ref; do
+                api -X PATCH "$repo/pulls/$old" -d '{"state": "closed"}' > /dev/null
+                api -X DELETE "$repo/branches/$ref" > /dev/null || true
+                echo "Closed superseded #$old"
+              done
+          jq -n --arg h "$BRANCH" --arg t "$TITLE" --arg b "$BODY" '{title: $t, head: $h, base: "main", body: $b}' \
+            | api -X POST "$repo/pulls" -d @- | jq -r .html_url
