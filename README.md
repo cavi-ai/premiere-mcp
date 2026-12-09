@@ -2,7 +2,7 @@
 
 ## You call the shots.
 
-![An illustrated penguin editor arranging film of a coastal journey](assets/premiere-mcp-hero.png)
+![An illustrated penguin editor arranging film of a coastal journey](https://cavi-ai.xyz/docs-assets/premiere-mcp/797cf13ff4ac946e4587b29921a3ebbaa61d2fc2/assets/premiere-mcp-hero.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![PyPI weekly downloads](https://img.shields.io/pypi/dw/cavi-premiere-mcp?label=PyPI%20downloads%2Fweek)](https://pypi.org/project/cavi-premiere-mcp/)
 
@@ -45,7 +45,7 @@ The [quickstart](docs/premiere-mcp/source/pages/introduction/quickstart.md) walk
 
 This example cuts three shots and a score into a Premiere project with dissolves and a ProRes master.
 
-![Four frames from the example cut](examples/first-cut/cut-frames.png)
+![Four frames from the example cut](https://cavi-ai.xyz/docs-assets/premiere-mcp/797cf13ff4ac946e4587b29921a3ebbaa61d2fc2/examples/first-cut/cut-frames.png)
 
 [Explore the example and source media](examples/first-cut/README.md).
 
