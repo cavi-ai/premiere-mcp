@@ -35,10 +35,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/cavi-ai/premiere-mcp#readme"
-Repository = "https://github.com/cavi-ai/premiere-mcp"
-Issues = "https://github.com/cavi-ai/premiere-mcp/issues"
-Changelog = "https://github.com/cavi-ai/premiere-mcp/blob/main/CHANGELOG.md"
+Homepage = "https://cavi-ai.xyz/products/premiere-mcp/"
+Issues = "https://cavi-ai.xyz/about/"
 
 [project.scripts]
 cavi-premiere-mcp = "cavi_premiere_mcp.server:main"
