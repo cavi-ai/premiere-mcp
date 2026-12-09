@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The token pushes the pin branch and opens the pull request, which starts CI.
+      # The token pushes the pin to main.
       - name: Require CONSUMER_DISPATCH_TOKEN
         env:
           TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
@@ -44,35 +44,22 @@ jobs:
           uv lock --upgrade-package "cavi-mcp-core${VERSION:+==$VERSION}"
           to=$(locked)
           if [ "$from" != "$to" ]; then
-            echo "branch=bot/pin-core-$to" >> "$GITHUB_OUTPUT"
             echo "title=chore: pin cavi-mcp-core $to" >> "$GITHUB_OUTPUT"
-            echo "body=- cavi-mcp-core $from -> $to" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.sync.outputs.branch
+      # The pin commits straight to main; [skip ci] keeps the commit from starting any workflow.
+      - if: steps.sync.outputs.title
         env:
-          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
-          BRANCH: ${{ steps.sync.outputs.branch }}
           TITLE: ${{ steps.sync.outputs.title }}
-          BODY: ${{ steps.sync.outputs.body }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null; then
-            echo "$BRANCH already proposed"; exit 0
-          fi
-          api() { curl -fsS -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' "$@"; }
-          repo="$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY"
           git config user.name "cavi-ai pin bot"
           git config user.email "pin-bot@noreply.cavi-ai.xyz"
-          git switch -c "$BRANCH"
           git add uv.lock
-          git commit -q -m "$TITLE"
-          git push -q origin "$BRANCH"
-          api "$repo/pulls?state=open&limit=50" \
-            | jq -r --arg b "$BRANCH" '.[] | select((.head.ref | startswith("bot/pin-core-")) and .head.ref != $b) | "\(.number) \(.head.ref)"' \
-            | while read -r old ref; do
-                api -X PATCH "$repo/pulls/$old" -d '{"state": "closed"}' > /dev/null
-                api -X DELETE "$repo/branches/$ref" > /dev/null || true
-                echo "Closed superseded #$old"
-              done
-          jq -n --arg h "$BRANCH" --arg t "$TITLE" --arg b "$BODY" '{title: $t, head: $h, base: "main", body: $b}' \
-            | api -X POST "$repo/pulls" -d @- | jq -r .html_url
+          git commit -q -m "$TITLE [skip ci]"
+          for attempt in 1 2 3; do
+            git push -q origin HEAD:main && exit 0
+            echo "main moved; rebasing the pin ($attempt/3)"
+            git pull -q --rebase origin main
+          done
+          echo "::error::Could not push the pin to main"
+          exit 1
