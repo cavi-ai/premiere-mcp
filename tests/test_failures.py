@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from cavi_mcp_core.contracts import failure
+from cavi_mcp_core.proc import Result
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.server.mcpserver.exceptions import ToolError
@@ -1347,3 +1348,64 @@ class SlowBridgeTest(unittest.TestCase):
     def test_an_old_bridge_that_stays_silent_asks_for_approval(self):
         with self.assertRaisesRegex(host.NotReady, "approve it in Bridge"):
             self.relay_after(900, [host.NotReady(host.APPROVAL)])
+
+
+class StalledRelayTest(unittest.TestCase):
+    """A relay that answered in this Bridge and then stops picking up jobs has stalled; it is not unapproved."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.box, self.quits, self.quit_works = Path(folder.name), [], True
+        self.bridge = {"up": True, "started": time.time() - 900, "relaying": True}
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+
+        def relay_task():
+            # The startup script's task: answer each job until it stalls.
+            while not stop.is_set():
+                for job in self.box.glob("*.job"):
+                    if not self.bridge["relaying"]:
+                        break
+                    body = job.read_text(encoding="utf-8").partition("\n")[2]
+                    job.unlink()
+                    part = job.with_suffix(".part")
+                    part.write_text("ok\n" + ("ready" if body == "'ready'" else "done"), encoding="utf-8")
+                    part.rename(job.with_suffix(".reply"))
+                time.sleep(0.01)
+
+        def quit_bridge(args, timeout, **kwargs):
+            self.quits.append(args)
+            if not self.quit_works:
+                return Result(1, "", "Adobe Bridge got an error: User canceled. (-128)")
+            self.bridge["up"] = False
+            return Result(0, "", "")
+
+        def start(app):
+            if not self.bridge["up"]:
+                self.bridge.update(up=True, started=time.time(), relaying=True)
+
+        threading.Thread(target=relay_task, daemon=True).start()
+        for name, value in (("MAILBOX", self.box), ("BRIDGE_PING", 0.3), ("BRIDGE_LAUNCH", 0.3),
+                            ("bridge", lambda: Path("/b.app")), ("premiere", lambda: Path("/p.app")),
+                            ("running", lambda app: [1] if self.bridge["up"] else []), ("start", start),
+                            ("bridge_age", lambda app: time.time() - self.bridge["started"]),
+                            ("run_sync", quit_bridge)):
+            patch = mock.patch.object(host, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_stalled_relay_is_restarted_and_the_call_goes_on(self):
+        self.assertEqual(host.relay("1", 30), "done")
+        self.bridge["relaying"] = False
+        self.assertEqual(host.relay("1", 30), "done")
+        self.assertEqual(len(self.quits), 1)
+        self.assertIn("to quit", self.quits[0][-1])
+
+    def test_a_bridge_that_will_not_quit_is_named_as_stalled(self):
+        self.quit_works = False
+        host.relay("1", 30)
+        self.bridge["relaying"] = False
+        with self.assertRaisesRegex(host.NotReady, "stopped picking up jobs") as caught:
+            host.relay("1", 30)
+        self.assertEqual(caught.exception.error_code, "RELAY_STALLED")

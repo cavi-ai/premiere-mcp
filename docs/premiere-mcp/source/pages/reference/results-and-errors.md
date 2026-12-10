@@ -15,6 +15,7 @@ the JSON the script wrote as `report`.
 | `code` | `outcome` | When |
 |---|---|---|
 | `RELAY_NOT_APPROVED` | `rejected` | Adobe Bridge has not run the relay startup script. Approve it in Bridge Settings > Startup Scripts, or run `premiere_bridge_install`. |
+| `RELAY_STALLED` | `rejected` | The relay answered in this Bridge, stopped picking up jobs, and Bridge did not quit when asked. Quit Bridge from its menu. |
 | `PREMIERE_NOT_READY` | `rejected` | Premiere Pro did not answer the relay within 300 s or the call's `timeout`, so no job was sent. |
 | `PREMIERE_BUSY` | `rejected` | Another call drove Premiere Pro for the whole `timeout`. |
 

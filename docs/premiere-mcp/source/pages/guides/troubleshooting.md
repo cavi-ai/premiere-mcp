@@ -14,6 +14,13 @@ Adobe Bridge has not run the cavi-bridge-relay startup script: approve it in Bri
 Follow [Set up the Bridge relay](bridge-setup.md). `premiere_status` shows `relay` as `no` or `differs`
 when the installed script is missing or not the packaged one.
 
+## The relay stopped picking up jobs
+
+The relay's task in Bridge can stop while Bridge keeps running. When the relay answered a job since
+Bridge started and then leaves a job unread, the server quits Bridge with an Apple Event, starts it
+again and goes on with the call. If Bridge does not quit within 60 seconds, the call fails with
+`RELAY_STALLED`; quit Bridge from its menu and repeat the call.
+
 ## A tool waits a long time after Premiere Pro starts
 
 A Premiere Pro that is still starting refuses BridgeTalk messages. A freshly started one needs about 90
