@@ -509,7 +509,7 @@ class MailboxTest(unittest.TestCase):
             box = Path(folder)
             self.serve(box, lambda target, body: f"ok\n{target}|{body}")
             self.assertEqual(host.mailbox_send("premierepro", "1+1", 5, box=box), (True, "premierepro|1+1"))
-            self.assertEqual(list(box.iterdir()), [])
+            self.assertEqual([path.name for path in box.iterdir()], [host.ANSWERED])
 
     def test_relay_error_is_returned_as_an_error(self):
         with tempfile.TemporaryDirectory() as folder:
