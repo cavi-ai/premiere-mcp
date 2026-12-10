@@ -4,6 +4,10 @@ Versions come from git tags; a pull request adds its lines under Unreleased and 
 
 ## Unreleased
 
+### Fixed
+
+- A Bridge relay that answered since Bridge started and stops picking up jobs restarts Bridge with an Apple Event and the call goes on; a Bridge that does not quit fails with `RELAY_STALLED` instead of the approval message.
+
 ## 0.2.1 - 2026-11-20
 
 ### Added
