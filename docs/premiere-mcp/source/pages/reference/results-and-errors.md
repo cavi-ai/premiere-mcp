@@ -1,7 +1,7 @@
 # Results and errors
 
 Every tool returns the result and error shapes of the
-[MCP Core contract](https://github.com/cavi-ai/mcp-core/blob/main/docs/mcp-core/source/pages/reference/results-and-errors.md):
+[MCP Core contract](https://git.cavi-ai.xyz/cavi-ai/mcp-core/src/branch/main/docs/mcp-core/source/pages/reference/results-and-errors.md):
 structured content that matches the tool's output schema, with optional fields the tool did not set left
 out, and on failure an `error` with `code`, `outcome` and `next_action`. This page lists what this server
 adds. The fields of each tool are in the [tools reference](tools.md). Times are seconds and paths are
@@ -15,6 +15,7 @@ the JSON the script wrote as `report`.
 | `code` | `outcome` | When |
 |---|---|---|
 | `RELAY_NOT_APPROVED` | `rejected` | Adobe Bridge has not run the relay startup script. Approve it in Bridge Settings > Startup Scripts, or run `premiere_bridge_install`. |
+| `RELAY_STALLED` | `rejected` | The relay answered in this Bridge, stopped picking up jobs, and Bridge did not quit when asked. Quit Bridge from its menu. |
 | `PREMIERE_NOT_READY` | `rejected` | Premiere Pro did not answer the relay within 300 s or the call's `timeout`, so no job was sent. |
 | `PREMIERE_BUSY` | `rejected` | Another call drove Premiere Pro for the whole `timeout`. |
 

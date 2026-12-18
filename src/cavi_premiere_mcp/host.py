@@ -30,6 +30,12 @@ RELAY_SOURCE = JSX / "bridge_relay.jsx"
 MAILBOX = Path.home() / "Library/Application Support/cavi-bridge-relay"
 APPROVAL = ("Adobe Bridge has not run the cavi-bridge-relay startup script: approve it in Bridge "
             "Settings > Startup Scripts, or run premiere_bridge_install")
+# Touched on every reply, so a relay that answered since Bridge started is approved when it falls silent.
+ANSWERED = "answered"
+# Seconds Bridge gets to quit after the Apple Event when its relay stalled.
+BRIDGE_QUIT = 60
+STALLED = ("The cavi-bridge-relay task in Adobe Bridge stopped picking up jobs and Bridge did not quit: "
+           "quit Adobe Bridge from its menu; the next call starts it again")
 PRESET = "*.app/Contents/MediaIO/systempresets/3F3F3F3F_4D6F6F56/Apple ProRes 422 HQ.epr"
 TRANSITIONS = {"cross_dissolve": "Cross Dissolve", "film_dissolve": "Film Dissolve",
                "dip_to_white": "Dip to White", "dip_to_black": "Dip to Black"}
@@ -221,6 +227,7 @@ def mailbox_send(target, body, timeout, wait=None, box=None):
                 raise TimeoutError(f"No answer from {target} within {timeout} s; the job may still be running in it")
             time.sleep(0.05)
         head, _, result = reply.read_text(encoding="utf-8").partition("\n")
+        (box / ANSWERED).touch()
         return head == "ok", result
     finally:
         for leftover in (job, part, reply):
@@ -236,6 +243,28 @@ def bridge_age(app):
     return time.time() - min(started) if started else math.inf
 
 
+def answered_within(seconds):
+    """Whether the relay answered a job in the last seconds."""
+    try:
+        return time.time() - (MAILBOX / ANSWERED).stat().st_mtime < seconds
+    except FileNotFoundError:
+        return False
+
+
+def restart_bridge(app):
+    """Quit Bridge with an Apple Event and start it again; a termination signal would make it abort."""
+    identifier = apps.bundle_info(app).get("CFBundleIdentifier") or BRIDGE[1]
+    result = run_sync(["osascript", "-e", f"tell application id {literal(identifier)} to quit"], BRIDGE_QUIT)
+    quit_by = time.monotonic() + BRIDGE_QUIT
+    while not result.returncode and running(app) and time.monotonic() < quit_by:
+        time.sleep(0.5)
+    if result.returncode:
+        raise NotReady(f"{STALLED} ({diagnostics(result)})", "RELAY_STALLED")
+    if running(app):
+        raise NotReady(STALLED, "RELAY_STALLED")
+    start(app)
+
+
 def relay(body, timeout, target="premierepro"):
     """Send ExtendScript to an Adobe app through Bridge BridgeTalk once the app answers messages. The call ends
     by its timeout, the wait for Premiere and for other calls included."""
@@ -247,15 +276,21 @@ def relay(body, timeout, target="premierepro"):
         # A Premiere that is still starting refuses messages with "TARGET COULD NOT BE LAUNCHED".
         began = time.monotonic()
         ready_by = min(deadline, began + READY_TIMEOUT)
-        wait = BRIDGE_PING + (BRIDGE_LAUNCH if launched else 0)
+        wait, restarted = BRIDGE_PING + (BRIDGE_LAUNCH if launched else 0), False
         while True:
             try:
                 answer = send("'ready'", min(15, left(ready_by, 1)), target, wait)
             except NotReady:
                 # A Bridge that started moments ago has not run its startup scripts yet; that is not a missing
                 # approval.
-                if bridge_age(app) >= BRIDGE_STARTUP:
+                age = bridge_age(app)
+                if age >= BRIDGE_STARTUP and (restarted or not answered_within(age)):
                     raise
+                if age >= BRIDGE_STARTUP:
+                    # The relay answered in this Bridge, so its script is approved and its task stopped.
+                    restart_bridge(app)
+                    wait, restarted = BRIDGE_PING + BRIDGE_LAUNCH, True
+                    continue
                 answer = "Adobe Bridge is still starting"
             except TimeoutError as failure:  # Premiere is busy or frozen; no job has been sent yet
                 answer = str(failure)

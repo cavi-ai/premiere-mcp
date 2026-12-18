@@ -7,7 +7,7 @@ This project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 Install Python 3.15 or newer and [uv](https://docs.astral.sh/uv/), then:
 
 ```bash
-git clone https://github.com/cavi-ai/premiere-mcp.git
+git clone https://git.cavi-ai.xyz/cavi-ai/premiere-mcp.git
 cd premiere-mcp
 uv sync --locked --dev
 ```
@@ -26,7 +26,7 @@ The documentation tests build and verify `docs/premiere-mcp/source` and fail whe
 documentation in the same pull request as a tool.
 
 The MCP Eval checks need Node.js and the MCP Eval executable (`npm install`, or `MCPEVAL_EXECUTABLE` set to a
-build of [cavi-ai/mcp-eval](https://github.com/cavi-ai/mcp-eval)):
+build of [cavi-ai/mcp-eval](https://git.cavi-ai.xyz/cavi-ai/mcp-eval)):
 
 ```bash
 npm install
