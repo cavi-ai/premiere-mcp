@@ -100,7 +100,7 @@ def main():
         "sha256": hashlib.sha256(evaluator.read_bytes()).hexdigest(),
         "source": "MCPEVAL_EXECUTABLE" if "MCPEVAL_EXECUTABLE" in os.environ else "npm",
         "source_revision": os.environ.get("MCPEVAL_SOURCE_REVISION"),
-        "npm_dependency": "git+https://git.cavi-ai.xyz/cavi-ai/mcp-eval.git#main",
+        "npm_dependency": "github:cavi-ai/mcp-eval#main",
     }, indent=2) + "\n")
     command = [str(evaluator), "probe", "--server", f"premiere-{args.mode}", "--manifest",
                str(ROOT / f"evals/{args.mode}.manifest.json"), "--format", "json",
