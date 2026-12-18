@@ -3,9 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: [".github/**", ".forgejo/**", "docs/**", "**/*.md"]
   pull_request:
-    paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
 
 permissions: {}
@@ -16,30 +14,65 @@ concurrency:
 
 jobs:
   check:
-    # A push to main was checked on its pull request.
-    if: github.event_name != 'push'
-    runs-on: linux-x64
-    timeout-minutes: 15
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # tags give the version
+          fetch-depth: 0 # tags give the version and the documented release
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.15"
-          enable-cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
       - name: Install FFmpeg
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
       - run: uv sync --locked --dev
       - run: uv run --locked ruff check .
       - run: uv run --locked pytest -q
+      - name: Build and verify the documentation
+        run: |
+          uv run --locked python -m scripts.docs.build
+          uv run --locked python -m scripts.docs.verify
+      - name: Build MCP Eval from main
+        run: |
+          cargo install --locked --git https://github.com/cavi-ai/mcp-eval --branch main \
+            --root "$RUNNER_TEMP/mcp-eval" mcpeval
+          echo "MCPEVAL_EXECUTABLE=$RUNNER_TEMP/mcp-eval/bin/mcpeval" >> "$GITHUB_ENV"
+          python3 - "$RUNNER_TEMP/mcp-eval/.crates2.json" >> "$GITHUB_ENV" <<'PYTHON'
+          import json
+          import re
+          import sys
+          with open(sys.argv[1]) as stream:
+              installed = json.load(stream)["installs"]
+          source = next(key for key in installed if key.startswith("mcpeval "))
+          revision = source.rsplit("#", 1)[1].removesuffix(")")
+          assert re.fullmatch("[0-9a-f]{40}", revision), source
+          print(f"MCPEVAL_SOURCE_REVISION={revision}")
+          PYTHON
+          mkdir -p .tmp/evals/evaluator
+          cp "$RUNNER_TEMP/mcp-eval/.crates2.json" .tmp/evals/evaluator/cargo-install.json
+      - run: npm run eval:protocol
+      - run: npm run eval:core
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mcp-eval-reports
+          path: |
+            .tmp/evals/*/cases.json
+            .tmp/evals/*/mcpeval.json
+            .tmp/evals/*/evaluator.json
+            .tmp/evals/evaluator/cargo-install.json
+          if-no-files-found: error
 
   pin-consumers:
-    # Called jobs see github.event_name as workflow_call, so only the ref selects main.
-    if: github.ref == 'refs/heads/main'
+    needs: [check]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions: {}
     uses: cavi-ai/mcp-core/.github/workflows/pin-consumers.yml@main
     with:
