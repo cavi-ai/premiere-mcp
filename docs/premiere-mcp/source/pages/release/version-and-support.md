@@ -5,7 +5,7 @@ This documentation is for `cavi-premiere-mcp` {{PRODUCT_VERSION}}, released as
 
 Versions come from git tags: `vX.Y.Z` builds `X.Y.Z`. Before 1.0, the tool surface, parameters and result
 fields can still change. Every change is recorded in the repository
-[CHANGELOG.md](https://git.cavi-ai.xyz/cavi-ai/premiere-mcp/src/branch/main/CHANGELOG.md). Until 1.0, security fixes
+[CHANGELOG.md](https://github.com/cavi-ai/premiere-mcp/blob/main/CHANGELOG.md). Until 1.0, security fixes
 go to the latest minor release and `main`.
 
 ## Checked applications

@@ -21,7 +21,7 @@ uv tool install cavi-premiere-mcp
 ```
 
 Upgrade with `uv tool upgrade cavi-premiere-mcp`. To work from a checkout instead, see
-[CONTRIBUTING.md](https://git.cavi-ai.xyz/cavi-ai/premiere-mcp/src/branch/main/CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/cavi-ai/premiere-mcp/blob/main/CONTRIBUTING.md).
 
 ## Register it with your MCP client
 
