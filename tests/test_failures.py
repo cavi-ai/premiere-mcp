@@ -81,6 +81,69 @@ class ActiveSequenceTest(unittest.TestCase):
             copied = clip_tools.copy(None, "video", 0, 1.0, None, 5.0, None, 60)
         self.assertEqual((copied["sequence"], copied["clip"]["start"]), ("Active", 5))
 
+    def test_new_project_checks_collisions_and_preserves_edits_before_replacing(self):
+        cases = (
+            ("unused", False, ["new"], "new project", None),
+            ("create", True, ["save", "close", "remove", "new"], "new project", None),
+            ("collision", False, [], "original", "Already exists"),
+            ("save", True, ["save"], "original", "could not save"),
+            ("close", True, ["save", "close"], "saved edits", "could not close"),
+            ("remove", True, ["save", "close", "remove"], "saved edits", "Could not replace"),
+        )
+        for outcome, replace, expected_events, contents, error in cases:
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as folder:
+                target, events = Path(folder) / "edit.prproj", Path(folder) / "events"
+                events.touch()
+                if replace:
+                    target.write_text("original")
+                relay = node_relay(f"""
+var outcome = {json.dumps(outcome)}, projectPath = {json.dumps(str(target))};
+function log(event) {{ fs.appendFileSync({json.dumps(str(events))}, event + "\\n"); }}
+function File(path) {{
+    this.fsName = path; this.name = path.split("/").pop(); this.exists = fs.existsSync(path); this.text = "";
+}}
+File.prototype.remove = function () {{
+    log("remove");
+    if (outcome === "remove") return false;
+    fs.unlinkSync(this.fsName);
+    return true;
+}};
+var app = {{projects: {{numProjects: outcome === "unused" ? 0 : 1, 0: {{path: projectPath,
+    save: function () {{
+        log("save");
+        if (outcome === "save") return 1;
+        fs.writeFileSync(projectPath, "saved edits");
+        return 0;
+    }},
+    closeDocument: function () {{
+        log("close");
+        if (outcome !== "close") app.projects.numProjects = 0;
+    }}}}}},
+    newProject: function (path) {{
+        log("new");
+        fs.writeFileSync(path, "new project", {{flag: "wx"}});
+        app.project = {{path: path, name: "edit", sequences: {{numSequences: 0}}}};
+        return true;
+    }}}};
+""")
+
+                def busy_premiere(body, timeout):
+                    if outcome == "collision":
+                        self.assertFalse(target.exists())
+                        target.write_text("original")
+                    if outcome != "unused":
+                        self.assertEqual(target.read_text(), "original")
+                    return relay(body, timeout)
+
+                with mock.patch.object(host, "relay", busy_premiere):
+                    if error:
+                        with self.assertRaisesRegex(RuntimeError, error):
+                            host.project("new", target, replace, False, False, 60)
+                    else:
+                        host.project("new", target, replace, False, False, 60)
+                self.assertEqual(events.read_text().splitlines(), expected_events)
+                self.assertEqual(target.read_text(), contents)
+
     def test_a_cut_closes_only_a_project_open_at_its_path(self):
         script = NODE_FILES + """
 var closed = [];

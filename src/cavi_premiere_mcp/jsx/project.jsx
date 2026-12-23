@@ -2,6 +2,15 @@
 // because Premiere stalls on a second one at that path.
 // Input: {action: open|new|save|close, path, replace, save, close_others}; close_others closes every other
 // open project unsaved after open or new; save with path saves the active project as that file.
+function projectAt(path) {
+    for (var i = 0; i < app.projects.numProjects; i++) {
+        if (sameFile(app.projects[i].path, path)) {
+            return app.projects[i];
+        }
+    }
+    return null;
+}
+
 function closeOthers(path) {
     for (var i = app.projects.numProjects - 1; i >= 0; i--) {
         if (!sameFile(app.projects[i].path, path)) {
@@ -21,7 +30,24 @@ function run(A, report) {
             closeOthers(A.path);
         }
     } else if (A.action === "new") {
-        closeAt(A.path);
+        var openProject = projectAt(A.path);
+        if (!A.replace && (openProject || new File(A.path).exists)) {
+            fail("Already exists (pass replace=true): " + A.path);
+        }
+        if (openProject) {
+            // Keep edits in the existing file if removal fails after closing it.
+            if (openProject.save() !== 0) {
+                fail("Premiere could not save " + A.path + " before replacing it");
+            }
+            openProject.closeDocument(0, 0);
+            if (projectAt(A.path)) {
+                fail("Premiere could not close " + A.path + " before replacing it");
+            }
+        }
+        var target = new File(A.path);
+        if (A.replace && target.exists && !target.remove()) {
+            fail("Could not replace " + A.path);
+        }
         if (!app.newProject(A.path)) {
             fail("Premiere could not create " + A.path);
         }
@@ -37,10 +63,8 @@ function run(A, report) {
             if (sameFile(app.project.path, A.path)) {
                 fail("The active project is at " + A.path + "; save without path");
             }
-            for (var i = 0; i < app.projects.numProjects; i++) {
-                if (sameFile(app.projects[i].path, A.path)) {
-                    fail("Another open project is at " + A.path);
-                }
+            if (projectAt(A.path)) {
+                fail("Another open project is at " + A.path);
             }
             if (new File(A.path).exists) {
                 if (!A.replace) {

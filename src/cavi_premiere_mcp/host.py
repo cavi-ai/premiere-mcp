@@ -549,9 +549,8 @@ def project(action, path, replace, save, close_others, timeout):
         if target.exists() and not replace:
             raise ValueError(f"Already exists (pass replace=true): {target}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            target.unlink()
-        args["path"] = str(target)
+        # The JSX removes a replaced file once it has closed a project open at that path.
+        args["path"], args["replace"] = str(target), replace
     elif action == "save" and path:
         # The JSX removes a replaced file, after it has checked that no open project is at that path.
         target = absolute(path, ".prproj")
