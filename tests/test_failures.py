@@ -81,6 +81,31 @@ class ActiveSequenceTest(unittest.TestCase):
             copied = clip_tools.copy(None, "video", 0, 1.0, None, 5.0, None, 60)
         self.assertEqual((copied["sequence"], copied["clip"]["start"]), ("Active", 5))
 
+    def test_a_new_project_replaces_an_open_one_only_after_closing_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target, events = Path(folder) / "edit.prproj", Path(folder) / "events"
+            target.write_text("open in Premiere")
+            relay = node_relay(f"""
+function log(event) {{ fs.appendFileSync({json.dumps(str(events))}, event + "\\n"); }}
+File.prototype.remove = function () {{ log("remove"); return true; }};
+var app = {{projects: {{numProjects: 1, 0: {{path: {json.dumps(str(target))},
+    closeDocument: function () {{ log("close"); app.projects.numProjects = 0; }}}}}},
+    newProject: function (path) {{
+        log("new");
+        app.project = {{path: path, name: "edit", sequences: {{numSequences: 0}}}};
+        return true;
+    }}}};
+""")
+
+            def busy_premiere(body, timeout):
+                # Premiere can take minutes to answer; the open project's file must outlast the wait.
+                self.assertEqual(target.read_text(), "open in Premiere")
+                return relay(body, timeout)
+
+            with mock.patch.object(host, "relay", busy_premiere):
+                host.project("new", target, True, False, False, 60)
+            self.assertEqual(events.read_text().split(), ["close", "remove", "new"])
+
     def test_a_cut_closes_only_a_project_open_at_its_path(self):
         script = NODE_FILES + """
 var closed = [];

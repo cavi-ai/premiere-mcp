@@ -22,6 +22,14 @@ function run(A, report) {
         }
     } else if (A.action === "new") {
         closeAt(A.path);
+        if (new File(A.path).exists) {
+            if (!A.replace) {
+                fail("Already exists (pass replace=true): " + A.path);
+            }
+            if (!new File(A.path).remove()) {
+                fail("Could not replace " + A.path);
+            }
+        }
         if (!app.newProject(A.path)) {
             fail("Premiere could not create " + A.path);
         }

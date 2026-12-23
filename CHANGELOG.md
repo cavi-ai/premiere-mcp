@@ -6,6 +6,7 @@ Versions come from git tags; a pull request adds its lines under Unreleased and 
 
 ### Fixed
 
+- `premiere_project` `new` with `replace` removes an existing project file only after closing the project open at that path, so a project Premiere still holds never loses its file while a call waits for Premiere.
 - A Bridge relay that answered since Bridge started and stops picking up jobs restarts Bridge with an Apple Event and the call goes on; a Bridge that does not quit fails with `RELAY_STALLED` instead of the approval message.
 
 ## 0.2.1 - 2026-11-20
