@@ -4,6 +4,8 @@ Versions come from git tags; a pull request adds its lines under Unreleased and 
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-26
+
 ### Fixed
 
 - `premiere_project` `new` checks for path conflicts before closing anything. With `replace`, Premiere saves and closes a project open at that path before removing its file, preserving edits if removal fails.
