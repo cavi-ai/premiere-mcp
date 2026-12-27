@@ -86,13 +86,3 @@ jobs:
             .tmp/evals/*/evaluator.json
             .tmp/evals/evaluator/cargo-install.json
           if-no-files-found: error
-
-  pin-consumers:
-    needs: [check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions: {}
-    uses: cavi-ai/mcp-core/.github/workflows/pin-consumers.yml@main
-    with:
-      consumers: '["game-art-pipeline"]'
-    secrets:
-      token: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
