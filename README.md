@@ -2,7 +2,7 @@
 
 ## You call the shots.
 
-![Premiere MCP in 14 seconds: describe the cut and Premiere Pro makes it; trim, slip, split and speed-change clips; add transitions, fades and Lumetri color; export a ProRes 422 HQ master](docs/hero.webp)
+[Watch the 14-second Premiere Pro demo](https://raw.githubusercontent.com/cavi-ai/premiere-mcp/fc4c6083f0ab0083e9597aa6c82f79f10a8bff4d/docs/hero.webp)
 
 MCP server for Adobe Premiere Pro on macOS. It runs ExtendScript in Premiere Pro through an Adobe Bridge
 BridgeTalk relay, exposes the common Premiere Pro operations as 42 typed tools, and cuts a clip list into

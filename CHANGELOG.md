@@ -6,6 +6,7 @@ Versions come from git tags; a pull request adds its lines under Unreleased and 
 
 ### Fixed
 
+- The Premiere Pro demo opens on demand from the GitHub README and PyPI project description.
 - `premiere_project` `new` checks for path conflicts before closing anything. With `replace`, Premiere saves and closes a project open at that path before removing its file, preserving edits if removal fails.
 - A Bridge relay that answered since Bridge started and stops picking up jobs restarts Bridge with an Apple Event and the call goes on; a Bridge that does not quit fails with `RELAY_STALLED` instead of the approval message.
 
