@@ -1,19 +1,29 @@
+import re
 import sys
 import unittest
+from importlib import metadata
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 TOOLS = {"premiere_status", "premiere_bridge_install", "premiere_script", "premiere_cut", "premiere_project", "premiere_inspect",
-         "premiere_import", "premiere_sequence_new", "premiere_clip_place", "premiere_clip_props",
+         "premiere_import", "premiere_sequence_new", "premiere_sequence_open", "premiere_clip_place",
+         "premiere_clip_props",
          "premiere_transition_add", "premiere_media_replace", "premiere_markers_add", "premiere_mogrt_add",
          "premiere_export", "premiere_transitions", "premiere_presets", "premiere_clip_edit", "premiere_razor",
          "premiere_clip_speed", "premiere_sequence_set", "premiere_tracks", "premiere_frame_export", "premiere_encode",
          "premiere_auto_reframe", "premiere_interchange", "premiere_captions", "premiere_effects",
          "premiere_effect_add", "premiere_effect_set", "premiere_clip_fit", "premiere_items",
-         "premiere_scene_detect", "premiere_markers_edit", "premiere_gaps", "premiere_range_remove",
+         "premiere_scene_detect", "premiere_silence", "premiere_transcript", "premiere_markers_edit", "premiere_gaps", "premiere_range_remove",
          "premiere_bins", "premiere_fade", "premiere_find", "premiere_clip_copy",
-         "premiere_color", "premiere_clip_slip"}
+         "premiere_color", "premiere_clip_slip", "premiere_loudness", "premiere_item_new", "premiere_render"}
+
+
+class PackageTest(unittest.TestCase):
+    def test_installs_no_other_application_server(self):
+        required = {re.split(r"[^A-Za-z0-9._-]", line, maxsplit=1)[0] for line in metadata.requires("cavi-premiere-mcp")}
+        self.assertNotIn("cavi-adobe-mcp", required)
+        self.assertIn("cavi-mcp-core", required)
 
 
 class ProtocolTest(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +78,10 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                 ("premiere_clip_fit", {}, "exactly one of at, position_index or name"),
                 ("premiere_items", {"item": "a.mov"}, "at least one change"),
                 ("premiere_scene_detect", {}, "exactly one of at, position_index or name"),
+                ("premiere_silence", {}, "exactly one of at, position_index or name"),
+                ("premiere_transcript", {}, "exactly one of at, position_index or name"),
                 ("premiere_tracks", {}, "tracks to add or track states"),
+                ("premiere_loudness", {"file": "m.wav"}, "absolute path"),
                 ("premiere_frame_export", {"times": [1], "folder": "frames"}, "absolute path"),
             ]:
                 reply = await client.call_tool(name, args)

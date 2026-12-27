@@ -1,13 +1,24 @@
 // Describe the open project: bins, project items, sequences with every track's clips and
-// transitions, and sequence markers. Input: {sequence} (a name; every sequence when empty).
-function seconds(code, fps) {
-    var p = String(code).split(/[:;]/);
-    return p.length === 4 && fps ? Number(p[0]) * 3600 + Number(p[1]) * 60 + Number(p[2]) + Number(p[3]) / fps : null;
+// transitions, and sequence markers. Input: {sequence, active, items, tracks}: the sequence with that id or
+// every one with that name; with neither, every sequence, or only the active one when active is true. items
+// false leaves out the project items, tracks false each sequence's tracks and markers.
+// Seconds of a media timecode at a media rate such as 29.97: its frames are counted at the whole timecode
+// base (30) and last 1001/30000 s each; a ";" timecode at 29.97 or 59.94 is drop frame.
+function seconds(code, rate) {
+    var p = String(code).split(/[:;]/), base = Math.round(rate),
+        ntsc = Math.abs(rate - base * 1000 / 1001) < 0.01,
+        drop = ntsc && (base === 30 || base === 60) && String(code).indexOf(";") >= 0 ? base / 15 : 0, minutes;
+    if (p.length !== 4 || !rate) {
+        return null;
+    }
+    minutes = Number(p[0]) * 60 + Number(p[1]);
+    return ((minutes * 60 + Number(p[2])) * base + Number(p[3]) - drop * (minutes - Math.floor(minutes / 10)))
+        / (ntsc ? base * 1000 / 1001 : rate);
 }
 
 function itemInfo(child, binPath, sequenceIds) {
-    var info = {name: child.name, bin: binPath, kind: isBin(child) ? "bin" : "clip", media_path: null,
-        offline: null, duration: null, clip_duration: null, label: null, fps: null, width: null, height: null},
+    var info = {name: child.name, id: child.nodeId, bin: binPath, kind: isBin(child) ? "bin" : "clip",
+        media_path: null, offline: null, duration: null, clip_duration: null, label: null, fps: null, width: null, height: null},
         xml = "", size, rate;
     if (info.kind === "bin") {
         return info;
@@ -44,11 +55,6 @@ function itemInfo(child, binPath, sequenceIds) {
     return info;
 }
 
-function clipInfo(clip, position) {
-    return {position: position, name: clip.name, start: secs(clip.start), end: secs(clip.end),
-        in_point: secs(clip.inPoint), out_point: secs(clip.outPoint), media_path: mediaPath(clip.projectItem)};
-}
-
 function laneInfo(lane, index) {
     var info = {index: index, name: lane.name, clips: [], transitions: []};
     each(lane.clips, function (clip, i) {
@@ -63,16 +69,20 @@ function laneInfo(lane, index) {
 function markerList(sequence) {
     var list = [], marker = sequence.markers.getFirstMarker();
     while (marker) {
-        list.push({name: marker.name, comment: marker.comments, start: secs(marker.start), end: secs(marker.end)});
+        list.push(markerInfo(marker));
         marker = sequence.markers.getNextMarker(marker);
     }
     return list;
 }
 
-function sequenceInfo(sequence) {
-    var info = {name: sequence.name, id: sequence.sequenceID, fps: TICKS / Number(sequence.timebase),
-        width: sequence.frameSizeHorizontal, height: sequence.frameSizeVertical, end: endSeconds(sequence),
-        video: [], audio: [], markers: markerList(sequence)};
+function sequenceInfo(sequence, active, tracks) {
+    var info = {name: sequence.name, id: sequence.sequenceID,
+        active: !!active && active.sequenceID === sequence.sequenceID, fps: TICKS / Number(sequence.timebase), width: sequence.frameSizeHorizontal,
+        height: sequence.frameSizeVertical, end: endSeconds(sequence), video: [], audio: [], markers: []};
+    if (!tracks) {
+        return info;
+    }
+    info.markers = markerList(sequence);
     each(sequence.videoTracks, function (lane, i) {
         info.video.push(laneInfo(lane, i));
     });
@@ -83,7 +93,7 @@ function sequenceInfo(sequence) {
 }
 
 function run(A, report) {
-    var ids = {}, bins = [], items = [];
+    var ids = {}, bins = [], items = [], active, chosen = [], i;
     if (!app.project) {
         fail("No project is open");
     }
@@ -93,23 +103,33 @@ function run(A, report) {
     });
     (function visit(bin, path) {
         each(bin.children, function (child) {
-            var info = itemInfo(child, path, ids);
-            if (info.kind === "bin") {
+            var info = A.items === false ? null : itemInfo(child, path, ids);
+            if (isBin(child)) {
                 bins.push(path ? path + "/" + child.name : child.name);
                 visit(child, bins[bins.length - 1]);
             }
-            items.push(info);
+            if (info) {
+                items.push(info);
+            }
         });
     })(app.project.rootItem, "");
     report.bins = bins;
     report.items = items;
     report.sequences = [];
-    each(app.project.sequences, function (sequence) {
-        if (!A.sequence || sequence.name === A.sequence) {
-            report.sequences.push(sequenceInfo(sequence));
+    active = app.project.activeSequence;
+    if (A.sequence) {
+        chosen = sequencesFor(A.sequence);
+        if (!chosen.length) {
+            fail("No sequence " + A.sequence);
         }
-    });
-    if (A.sequence && !report.sequences.length) {
-        fail("No sequence " + A.sequence);
+    } else {
+        each(app.project.sequences, function (sequence) {
+            if (!A.active || (active && sequence.sequenceID === active.sequenceID)) {
+                chosen.push(sequence);
+            }
+        });
+    }
+    for (i = 0; i < chosen.length; i++) {
+        report.sequences.push(sequenceInfo(chosen[i], active, A.tracks !== false));
     }
 }

@@ -16,7 +16,7 @@ JSX = Path(host.__file__).with_name("jsx")
 TOOLS = ["project", "inspect", "import", "sequence_new", "clip_place", "clip_props", "transition_add",
          "media_replace", "markers_add", "mogrt_add", "export", "transitions", "clip_edit", "razor", "clip_speed",
          "sequence_set", "tracks", "frame_export", "encode", "auto_reframe", "interchange", "captions", "effects", "effect_add", "effect_set",
-         "clip_fit", "items", "cut", "markers_edit", "gaps", "range_remove", "bins", "clip_slip"]
+         "clip_fit", "items", "cut", "markers_edit", "gaps", "range_remove", "bins", "clip_slip", "sequence_open"]
 
 
 class BeatGridTest(unittest.TestCase):
@@ -47,7 +47,7 @@ class RefusalTest(unittest.TestCase):
         self.assertEqual(project.read_text(), "kept")
 
     def test_open_needs_an_existing_project(self):
-        with self.assertRaisesRegex(ValueError, "No file at"):
+        with self.assertRaisesRegex(FileNotFoundError, "No file at"):
             host.project("open", self.root / "missing.prproj", False, False, False, 60)
 
     def test_export_keeps_an_existing_master(self):
@@ -63,7 +63,7 @@ class RefusalTest(unittest.TestCase):
             host.export(None, self.root / "m.mov", self.root / "p.xml", "entire", False, 60)
 
     def test_replacement_media_must_exist(self):
-        with self.assertRaisesRegex(ValueError, "No file at"):
+        with self.assertRaisesRegex(FileNotFoundError, "No file at"):
             host.media_replace("a.mov", self.root / "gone.mov", 60)
 
     def test_sequence_needs_one_source_of_settings(self):
@@ -122,7 +122,7 @@ class RefusalTest(unittest.TestCase):
                 host.interchange(None, "aaf", target, False, 48000, 16, 60)
             self.assertEqual(target.read_text(), "kept")
             with self.assertRaisesRegex(ValueError, "Expected a .xml file"):
-                host.interchange(None, "import_xml", target, False, 48000, 16, 60)
+                host.interchange(None, "import_xml", target, False, None, None, 60)
             with self.assertRaisesRegex(ValueError, "Expected a .omf file"):
                 host.interchange(None, "omf", Path(folder) / "a.aaf", True, 48000, 16, 60)
 
@@ -198,7 +198,7 @@ class RefusalTest(unittest.TestCase):
             host.items("a.mov", {"remove": True, "label": 3}, 60)
         with self.assertRaisesRegex(ValueError, "out_point must be after in_point"):
             host.items("a.mov", {"subclip": {"name": "s", "in_point": 2, "out_point": 1}}, 60)
-        with self.assertRaisesRegex(ValueError, "No file at"):
+        with self.assertRaisesRegex(FileNotFoundError, "No file at"):
             host.items("a.mov", {"proxy": {"path": "/no/such/proxy.mov"}}, 60)
 
     def test_scene_detect_needs_one_clip_address(self):
@@ -232,8 +232,9 @@ class ScriptTest(unittest.TestCase):
                          {"a": None, "b": 1})
 
     def test_timecodes_use_the_frame_grid_and_carry_over_minutes_and_hours(self):
-        out = self.node("process.stdout.write(JSON.stringify([tcOf(2, 25), tcOf(0.52, 25), tcOf(61.5, 25), "
-                        "tcOf(3725, 30), tcOf(1 / 30, 30)]))")
+        out = self.node("function at(fps) { return {timebase: String(TICKS / fps)}; }\n"
+                        "process.stdout.write(JSON.stringify([tcOf(2, at(25)), tcOf(0.52, at(25)), tcOf(61.5, at(25)), "
+                        "tcOf(3725, at(30)), tcOf(1 / 30, at(30))]))")
         self.assertEqual(json.loads(out), ["00:00:02:00", "00:00:00:13", "00:01:01:13", "01:02:05:00", "00:00:00:01"])
 
     def test_every_tool_script_is_valid_javascript(self):
@@ -256,7 +257,7 @@ var lane = {clips: {numItems: 0}, overwriteClip: function (source, at) {
     this.clips[this.clips.numItems++] = {name: source.name, start: {seconds: at}, end: {seconds: at + 3},
         inPoint: {seconds: 0}, outPoint: {seconds: 3}, projectItem: source};
 }};
-var sequence = {name: "S", videoTracks: {numTracks: 1, 0: lane}, audioTracks: {numTracks: 0}};
+var sequence = {name: "S", timebase: "10160640000", videoTracks: {numTracks: 1, 0: lane}, audioTracks: {numTracks: 0}};
 var app = {project: {rootItem: {type: 2, children: {numItems: 1, 0: item}}, activeSequence: sequence}};
 """
 
@@ -268,13 +269,84 @@ class PlacedClipTest(unittest.TestCase):
 
         script = "\n".join((PREMIERE_STUB, (JSX / "lib.jsx").read_text(), (JSX / "clip_place.jsx").read_text(), """
 var report = {warnings: [], errors: []};
-run({sequence: null, item: "/m/a.mp4", kind: "video", track: 0, at: 1, in_point: null, out_point: null,
-    mode: "overwrite"}, report);
+run({sequence: null, clips: [{item: "/m/a.mp4", kind: "video", track: 0, at: 1, in_point: null, out_point: null,
+    mode: "overwrite"}]}, report);
 process.stdout.write(stringify(report));"""))
         result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        placed = Placed.model_validate(json.loads(result.stdout))
-        self.assertEqual((placed.clip.name, placed.clip.start, placed.clip.media_path), ("a.mp4", 1, "/m/a.mp4"))
+        clip = Placed.model_validate(json.loads(result.stdout)).clips[0]
+        self.assertEqual((clip.name, clip.start, clip.media_path), ("a.mp4", 1, "/m/a.mp4"))
+
+
+NTSC = {"23.976": (24000, 1001), "25": (25, 1), "29.97": (30000, 1001), "59.94": (60000, 1001)}
+
+SEQUENCE_STUB = """
+var TICKS_PER_FRAME = 254016000000 * %(den)d / %(num)d, cuts = [], settings = {videoDisplayFormat: %(display)d,
+    videoFrameWidth: 1920, videoFrameHeight: 1080, videoFrameRate: {ticks: String(TICKS_PER_FRAME)},
+    audioSampleRate: {ticks: String(254016000000 / 48000)}};
+function Time() { this.ticks = "0"; }
+var sequence = {name: "S", sequenceID: "1", timebase: String(TICKS_PER_FRAME), end: String(254016000000 * 3600),
+    videoTracks: {numTracks: 1, 0: {clips: {numItems: 0}}}, audioTracks: {numTracks: 0},
+    getSettings: function () { return settings; }, setSettings: function (s) { settings = s; return true; },
+    getInPointAsTime: function () { return {ticks: "-1"}; }, getOutPointAsTime: function () { return {ticks: "-1"}; }};
+var app = {project: {activeSequence: sequence, sequences: {numSequences: 1, 0: sequence}}, enableQE: function () {}};
+var qe = {project: {getActiveSequence: function () {
+    return {getVideoTrackAt: function () { return {razor: function (tc) { cuts.push(tc); }}; }};
+}}};
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is required")
+class NtscTimecodeTest(unittest.TestCase):
+    def run_tool(self, tool, rate, display, code):
+        num, den = NTSC[rate]
+        script = "\n".join((SEQUENCE_STUB % {"num": num, "den": den, "display": display},
+                            (JSX / "lib.jsx").read_text(), (JSX / f"{tool}.jsx").read_text(), code))
+        result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_razor_sends_the_timecode_of_the_frame_at_the_real_rate(self):
+        cases = [("23.976", 110, 600, "00:09:59:10"), ("29.97", 103, 600, "00:09:59:12"),
+                 ("29.97", 102, 600, "00;10;00;00"), ("29.97", 102, 60.06, "00;01;00;02"),
+                 ("59.94", 106, 600, "00;10;00;00"), ("25", 101, 600, "00:10:00:00")]
+        for rate, display, at, timecode in cases:
+            with self.subTest(rate=rate, display=display, at=at):
+                cuts = self.run_tool("razor", rate, display, f"""
+run({{sequence: null, times: [{at}], kind: "video", track: 0}}, {{warnings: [], errors: []}});
+process.stdout.write(JSON.stringify(cuts));""")
+                self.assertEqual(cuts, [timecode])
+
+    def test_sequence_rate_is_set_exactly(self):
+        for asked, fps in ((23.976, 24000 / 1001), (29.97, 30000 / 1001), (12.5, 12.5), (25, 25)):
+            with self.subTest(fps=asked):
+                report = {"warnings": [], "errors": []}
+                report = self.run_tool("sequence_set", "25", 101, f"""
+var report = {json.dumps(report)};
+run({{sequence: null, settings: {{fps: {asked}}}}}, report);
+process.stdout.write(stringify(report));""")
+                self.assertAlmostEqual(report["sequence"]["fps"], fps, places=6)
+
+    def test_media_durations_count_frames_of_the_timecode(self):
+        cases = [("23.976", "00:10:00:00", 14400 * 1001 / 24000), ("29.97", "00;10;00;00", 17982 * 1001 / 30000),
+                 ("29.97", "00:10:00:00", 18000 * 1001 / 30000), ("25", "00:00:06:12", 6.48)]
+        for rate, timecode, seconds in cases:
+            with self.subTest(rate=rate, timecode=timecode):
+                xml = (f"<Column.Intrinsic.MediaType>Video<Column.Intrinsic.MediaTimebase>{rate}"
+                       f"<Column.Intrinsic.MediaDuration>{timecode}<Column.Intrinsic.VideoDuration>{timecode}<")
+                report = self.run_tool("inspect", rate, 101, f"""
+var ProjectItemType = {{BIN: 1, ROOT: 2, CLIP: 3}};
+var clip = {{name: "a.mov", type: 3, nodeId: "n1", getMediaPath: function () {{ return "/m/a.mov"; }},
+    getColorLabel: function () {{ return 0; }}, isOffline: function () {{ return false; }},
+    getProjectMetadata: function () {{ return {json.dumps(xml)}; }}}};
+app.project.path = "/p.prproj";
+app.project.rootItem = {{type: 2, children: {{numItems: 1, 0: clip}}}};
+app.project.sequences = {{numSequences: 0}};
+var report = {{warnings: [], errors: []}};
+run({{sequence: null}}, report);
+process.stdout.write(stringify(report));""")
+                self.assertAlmostEqual(report["items"][0]["duration"], seconds, places=6)
+                self.assertAlmostEqual(report["items"][0]["clip_duration"], seconds, places=6)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg is required")
@@ -437,7 +509,7 @@ class MailboxTest(unittest.TestCase):
             box = Path(folder)
             self.serve(box, lambda target, body: f"ok\n{target}|{body}")
             self.assertEqual(host.mailbox_send("premierepro", "1+1", 5, box=box), (True, "premierepro|1+1"))
-            self.assertEqual(list(box.iterdir()), [])
+            self.assertEqual([path.name for path in box.iterdir()], [host.ANSWERED])
 
     def test_relay_error_is_returned_as_an_error(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -466,7 +538,7 @@ class TimelineRefusalTest(unittest.TestCase):
             (lambda: timeline.markers_edit(None, "delete", None, None, False, None, None, None, None, 60),
              "exactly one of index, at or all"),
             (lambda: timeline.markers_edit(None, "update", 0, None, False, None, None, None, None, 60),
-             "Give name, comment, move_to or duration"),
+             "Give name, comment, move_to, duration, color or type"),
             (lambda: timeline.markers_edit(None, "update", None, None, True, "x", None, 2.0, None, 60),
              "move_to needs one marker"),
             (lambda: timeline.bins("create", None, None, None, None, False, 60), "new bin's name"),

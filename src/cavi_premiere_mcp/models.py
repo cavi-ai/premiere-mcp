@@ -2,10 +2,19 @@
 
 from typing import Annotated, Any, Literal
 
-from cavi_adobe_mcp.contracts import Result
-from pydantic import BaseModel, ConfigDict, Field
+from cavi_mcp_core.contracts import Result
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .app import Kind, Seconds, Track
+
+MarkerType = Literal["comment", "chapter", "segmentation", "weblink"]
+MarkerColor = Annotated[int, Field(ge=0, le=7)]
+
+
+def web_link(type_, url):
+    """A web link marker needs its url, and a url belongs to a web link marker."""
+    if (type_ == "weblink") != (url is not None):
+        raise ValueError("type weblink needs url, and url needs type weblink")
 
 
 class App(BaseModel):
@@ -84,10 +93,12 @@ class Project(Result):
     open: int
     sequences: int
     closed: str | None = None
+    saved_from: str | None = None
 
 
 class Item(BaseModel):
     name: str
+    id: str
     bin: str
     kind: Literal["clip", "bin", "sequence"]
     media_path: str | None
@@ -103,10 +114,13 @@ class Item(BaseModel):
 class TimelineClip(BaseModel):
     position: int
     name: str
+    item_id: str | None = None
     start: float
     end: float
     in_point: float
     out_point: float
+    speed: float = 100
+    reversed: bool = False
     media_path: str | None
 
 
@@ -128,11 +142,15 @@ class Marker(BaseModel):
     comment: str
     start: float
     end: float
+    color: int | None = None
+    type: str | None = None
+    url: str | None = None
 
 
 class SequenceInfo(BaseModel):
     name: str
     id: str
+    active: bool
     fps: float
     width: int
     height: int
@@ -151,7 +169,8 @@ class Inspect(Result):
 
 class Imported(BaseModel):
     name: str
-    media_path: str
+    id: str
+    media_path: str | None
 
 
 class Import(Result):
@@ -171,8 +190,29 @@ class NewSequence(Result):
 
 
 class Placed(Result):
+    """One placed clip in clip, or with a clips list every placed clip in clips."""
+
     sequence: str
-    clip: TimelineClip
+    clip: TimelineClip | None = None
+    clips: list[TimelineClip] | None = None
+
+
+class Placement(BaseModel):
+    """One clip of a clips list; a field left out takes the call's value."""
+
+    model_config = ConfigDict(extra="forbid")
+    item: str
+    at: Seconds
+    kind: Kind | None = None
+    track: Track | None = None
+    in_point: Seconds | None = None
+    out_point: Seconds | None = None
+    mode: Literal["overwrite", "insert"] | None = None
+
+
+class Opened(Result):
+    sequence: str
+    id: str
 
 
 class Props(Result):
@@ -183,7 +223,8 @@ class Props(Result):
 
 class Added(Result):
     clip: str
-    transition: Move
+    transition: Move | None = None
+    removed: Move | None = None
 
 
 class Replaced(Result):
@@ -271,11 +312,13 @@ class EffectSet(Result):
     clip: str
     applied: dict[str, Any]
     components: list[dict[str, Any]] | None = None
+    removed: str | None = None
 
 
 class Fit(Result):
     clip: str
     source: dict[str, int]
+    pixel_aspect: float | None = None
     sequence_size: dict[str, int]
     scale: float
 
@@ -346,6 +389,14 @@ class NewMarker(BaseModel):
     name: str = ""
     comment: str = ""
     duration: Seconds = 0
+    color: MarkerColor | None = Field(default=None, description="Marker color index, 0 to 7.")
+    type: MarkerType | None = Field(default=None, description="Marker type; comment when omitted.")
+    url: str | None = Field(default=None, description="Link of a weblink marker.")
+
+    @model_validator(mode="after")
+    def _link(self):
+        web_link(self.type, self.url)
+        return self
 
 
 class EditedClip(BaseModel):
@@ -423,6 +474,7 @@ class TrackState(BaseModel):
     locked: bool
     targeted: bool
     clips: int
+    volume: float | None = None  # audio tracks: linear gain as Premiere shows it, 1.0 is 0 dB
 
 
 class TrackLists(BaseModel):
@@ -477,4 +529,5 @@ class TrackSet(BaseModel):
     muted: bool | None = None
     locked: bool | None = None
     targeted: bool | None = None
+    volume_db: float | None = Field(default=None, ge=-96, le=6, description="Audio track Volume in dB, -96 to 6.")
 

@@ -1,24 +1,16 @@
-"""Clip tools built on the project snapshot: fades, find, copy."""
+"""Clip tools built on premiere_inspect: fades, find, copy, slip and color."""
 
 import asyncio
 from typing import Annotated, Literal
 
-from cavi_adobe_mcp.contracts import Result
 from cavi_mcp_core.server import DESTRUCTIVE, READ_ONLY
 from pydantic import BaseModel, Field
 
 from . import host
 from .app import ClipAt, ClipIndex, ClipKind, ClipTrack, Seconds, SequenceName, Timeout, Track, mcp
+from .models import Result
 
 SILENT_DB = -96
-
-
-def snapshot(sequence, timeout):
-    """The project and the one sequence's tracks, in seconds."""
-    listed = host.inspect(sequence, timeout)
-    if not listed["sequences"]:
-        raise ValueError(f"No sequence {sequence}" if sequence else "The project has no sequence")
-    return listed, listed["sequences"][0]
 
 
 def clip_at(sequence_info, kind, track, at, position_index):
@@ -55,11 +47,11 @@ def fade_keys(kind, length, fade_in, fade_out):
 def fade(sequence, kind, track, at, position_index, fade_in, fade_out, timeout):
     if (at is None) == (position_index is None):
         raise ValueError("Give exactly one of at or position_index")
-    _, info = snapshot(sequence, timeout)
-    clip = clip_at(info, kind, track, at, position_index)
-    keys = fade_keys(kind, clip["end"] - clip["start"], fade_in, fade_out)
-    props = {"position": None, "scale": None, "rotation": None, "opacity": None, "volume_db": None}
-    return host.clip_props(sequence, kind, track, at, position_index, props, keys, timeout)
+    with host.exclusive(timeout):
+        clip = clip_at(host.acted_on(sequence, timeout), kind, track, at, position_index)
+        keys = fade_keys(kind, clip["end"] - clip["start"], fade_in, fade_out)
+        props = {"position": None, "scale": None, "rotation": None, "opacity": None, "volume_db": None}
+        return host.clip_props(sequence, kind, track, at, position_index, props, keys, timeout)
 
 
 def find(sequence, query, scope, offline_only, unused_only, timeout):
@@ -70,7 +62,7 @@ def search(listed, sequence, query, scope, offline_only, unused_only):
     needle = (query or "").lower()
     clips = []
     for info in listed["sequences"]:
-        if sequence and info["name"] != sequence:
+        if sequence and sequence not in (info["name"], info.get("id")):
             continue
         for kind in ("video", "audio"):
             for lane_index, lane in enumerate(info[kind]):
@@ -97,12 +89,13 @@ def search(listed, sequence, query, scope, offline_only, unused_only):
 def copy(sequence, kind, track, at, position_index, to_time, to_track, timeout):
     if (at is None) == (position_index is None):
         raise ValueError("Give exactly one of at or position_index")
-    listed, info = snapshot(sequence, timeout)
-    clip = clip_at(info, kind, track, at, position_index)
-    if not clip.get("media_path"):
-        raise ValueError(f"{clip['name']} has no media to copy")
-    return host.clip_place(info["name"], clip["media_path"], kind, track if to_track is None else to_track,
-                           to_time, clip["in_point"], clip["out_point"], "overwrite", timeout)
+    with host.exclusive(timeout):
+        clip = clip_at(host.acted_on(sequence, timeout), kind, track, at, position_index)
+        if not clip.get("media_path"):
+            raise ValueError(f"{clip['name']} has no media to copy")
+        return host.clip_place(sequence, clip.get("item_id") or clip["media_path"], kind,
+                               track if to_track is None else to_track, to_time, clip["in_point"], clip["out_point"],
+                               "overwrite", timeout, clip["speed"], clip["reversed"])
 
 
 def slip(sequence, kind, track, at, position_index, offset, in_point, with_linked, timeout):
@@ -132,23 +125,41 @@ LUMETRI = (("exposure", "Exposure"), ("contrast", "Contrast"), ("highlights", "H
            ("tint", "Tint"), ("saturation", "Saturation"), ("vibrance", "Vibrance"))
 
 
-def color(sequence, track, at, position_index, values, timeout):
-    """Set Lumetri Color basic parameters on a video clip, adding the effect when the clip lacks it."""
+def color(sequence, track, at, position_index, values, timeout, look=None, list_looks=False):
+    """Set Lumetri Color basic parameters and apply a look on a video clip, adding the effect when the clip lacks
+    it; or list the looks."""
+    given = {key: value for key, value in values.items() if value is not None}
+    if list_looks:
+        extra = sorted(k for k, v in {"look": look, "at": at, "position_index": position_index, "sequence": sequence,
+                                      **given}.items() if v is not None)
+        if extra:
+            raise ValueError("Not valid with list_looks: " + ", ".join(extra))
+        return {"applied": {}, "looks": host.invoke("color_look", {"list": True}, timeout)["looks"]}
     if (at is None) == (position_index is None):
         raise ValueError("Give exactly one of at or position_index")
-    given = {key: value for key, value in values.items() if value is not None}
-    if not given:
-        raise ValueError("Give at least one color value")
-    present = host.effect_set(sequence, "video", track, at, position_index, None, 0, True, [], timeout)
-    if not any(c["name"] == "Lumetri Color" for c in present["components"]):
-        host.effect_add(sequence, "video", track, at, position_index, "Lumetri Color", timeout)
+    if not given and look is None:
+        raise ValueError("Give at least one color value, a look or list_looks")
     specs = [{"name": name, "value": given[key]} for key, name in LUMETRI if key in given]
-    return host.effect_set(sequence, "video", track, at, position_index, "Lumetri Color", 0, False, specs, timeout)
+    with host.exclusive(timeout):
+        result = {}
+        if look is not None:
+            result = host.invoke("color_look", {"sequence": sequence, "track": track, "at": at,
+                                                "position_index": position_index, "look": look}, timeout)
+            result = {"clip": result["clip"], "look": result["look"], "applied": {}}
+        if not specs:
+            return result
+        present = host.effect_set(sequence, "video", track, at, position_index, None, 0, True, [], timeout)
+        if not any(c["name"] == "Lumetri Color" for c in present["components"]):
+            host.effect_add(sequence, "video", track, at, position_index, "Lumetri Color", timeout)
+        return {**result, **host.effect_set(sequence, "video", track, at, position_index, "Lumetri Color", 0, False,
+                                            specs, timeout)}
 
 
 class Colored(Result):
-    clip: str
+    clip: str | None = None
     applied: dict
+    look: str | None = None
+    looks: list[str] | None = None
 
 
 class Faded(Result):
@@ -205,8 +216,8 @@ async def premiere_find(
                                                                               "clips or both.")] = "both",
         offline_only: Annotated[bool, Field(description="Only items whose media is missing.")] = False,
         unused_only: Annotated[bool, Field(description="Only items placed on no sequence.")] = False,
-        sequence: Annotated[str | None, Field(description="Search the clips of this sequence only; every "
-                                                          "sequence when omitted.")] = None,
+        sequence: Annotated[str | None, Field(description="Search the clips of this sequence (name or id) only; "
+                                                          "every sequence when omitted.")] = None,
         timeout: Timeout = 300) -> Found:
     """Find project items and placed clips whose name or media path contains the query."""
     return await asyncio.to_thread(find, sequence, query, scope, offline_only, unused_only, timeout)
@@ -242,13 +253,17 @@ async def premiere_color(
                               Field(description="Lumetri Saturation, 0 to 200; 100 is neutral.")] = None,
         vibrance: grade("Vibrance") = None,
         track: Annotated[Track, Field(description="0-based video track index of the clip; 0 is V1.")] = 0,
+        look: Annotated[str | None, Field(description="Lumetri look (preset) name from list_looks, applied before "
+                                                      "the values.")] = None,
+        list_looks: Annotated[bool, Field(description="Return the look names and nothing else.")] = False,
         at: ClipAt = None, position_index: ClipIndex = None,
         sequence: SequenceName = None, timeout: Timeout = 300) -> Colored:
-    """Basic color correction on a video clip with Lumetri Color, added when the clip has none."""
+    """Basic color correction on a video clip with Lumetri Color, added when the clip has none; look applies a
+    Lumetri look first."""
     values = {"exposure": exposure, "contrast": contrast, "highlights": highlights, "shadows": shadows,
               "whites": whites, "blacks": blacks, "temperature": temperature, "tint": tint,
               "saturation": saturation, "vibrance": vibrance}
-    return await asyncio.to_thread(color, sequence, track, at, position_index, values, timeout)
+    return await asyncio.to_thread(color, sequence, track, at, position_index, values, timeout, look, list_looks)
 
 
 @mcp.tool(annotations=DESTRUCTIVE)

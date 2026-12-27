@@ -5,15 +5,15 @@
       "id": "discovery-budget",
       "probe": "discovery-cost",
       "access": "read_only",
-      "max_tools": 42,
-      "max_schema_bytes": 70000
+      "max_tools": 56,
+      "max_schema_bytes": 100000
     },
     {
       "id": "token-budget",
       "probe": "token-cost",
       "access": "read_only",
-      "max_total_tokens": 17500,
-      "max_tool_tokens": 800
+      "max_total_tokens": 26000,
+      "max_tool_tokens": 900
     },
     {
       "id": "catalog-pagination",

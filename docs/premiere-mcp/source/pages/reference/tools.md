@@ -1,6 +1,6 @@
 # Tools
 
-The server registers 42 tools. This page lists every tool with its parameters, defaults and result
+The server registers 47 tools. This page lists every tool with its parameters, defaults and result
 fields. A test fails when a tool, a parameter, a default or a result field here differs from the
 registered catalog.
 
@@ -10,6 +10,10 @@ in the index. A tool that runs a script in Premiere Pro can also return `warning
 for non-fatal findings, and `errors`, which is empty on success; the result lists below name
 `warnings` where a tool returns it. For how failures are reported, see
 [Results and errors](results-and-errors.md).
+
+A sequence is addressed by its `id` or its name, and a project item by its `id`, its media path or its
+name; `premiere_inspect` lists both ids. An id is matched first, then a media path, then a name. A
+reference that several sequences or items answer to is refused with their ids.
 
 A clip is addressed by `kind` (`video` or `audio`), `track`, and either `at` (a timeline time inside
 the clip or at its start) or `position_index` (its place on the track). Exactly one of the two is
@@ -29,14 +33,15 @@ required.
 | `premiere_presets` | read | none | Lists export and sequence presets. |
 | `premiere_effects` | read | 300 | Lists the video and audio effects Premiere offers. |
 | `premiere_find` | read | 300 | Finds project items and placed clips by name or path. |
-| `premiere_import` | write | 300 | Imports files into a bin. |
+| `premiere_import` | write | 300 | Imports files or After Effects compositions into a bin. |
 | `premiere_items` | destructive | 300 | Renames, moves, labels, subclips, interprets, proxies or deletes a project item. |
 | `premiere_bins` | destructive | 300 | Creates, renames, deletes bins and moves items into them. |
 | `premiere_media_replace` | write | 300 | Points a project item at a new file or refreshes it. |
 | `premiere_sequence_new` | write | 300 | Creates an empty sequence. |
+| `premiere_sequence_open` | write | 300 | Makes a sequence the active one. |
 | `premiere_sequence_set` | destructive | 300 | Changes settings, in/out points, nests, duplicates, renames or deletes a sequence. |
 | `premiere_tracks` | write | 300 | Adds tracks and sets mute, lock and target state. |
-| `premiere_clip_place` | write | 300 | Places a project item on a track. |
+| `premiere_clip_place` | write | 300 | Places one project item, or many in one job, on a sequence. |
 | `premiere_clip_edit` | destructive | 300 | Trims, moves, enables, renames, links or removes a placed clip. |
 | `premiere_clip_copy` | destructive | 300 | Places another copy of a clip. |
 | `premiere_clip_slip` | destructive | 300 | Shows a different part of a clip's source in the same place. |
@@ -44,14 +49,16 @@ required.
 | `premiere_clip_fit` | write | 300 | Scales a clip to fit or fill the frame. |
 | `premiere_clip_props` | write | 300 | Sets Motion, Opacity and Volume, static or keyframed. |
 | `premiere_fade` | destructive | 300 | Fades a clip in and out. |
-| `premiere_color` | destructive | 300 | Basic Lumetri Color correction. |
+| `premiere_color` | destructive | 300 | Basic Lumetri Color correction and Lumetri looks. |
 | `premiere_effect_add` | write | 300 | Adds an effect to a clip. |
 | `premiere_effect_set` | write | 300 | Sets or lists component parameters. |
 | `premiere_transition_add` | write | 300 | Adds a transition to a clip edge. |
 | `premiere_razor` | destructive | 300 | Splits clips at times. |
 | `premiere_gaps` | destructive | 300 | Lists or closes empty gaps. |
-| `premiere_range_remove` | destructive | 300 | Cuts a time range out of every unlocked track. |
-| `premiere_scene_detect` | write | 600 | Finds hard cuts in a clip's media and optionally splits or marks them. |
+| `premiere_range_remove` | destructive | 300 | Cuts one or many time ranges out of every unlocked track. |
+| `premiere_scene_detect` | write | 600 | Finds hard cuts in a clip, with ffmpeg or Premiere, and optionally splits or marks them. |
+| `premiere_silence` | destructive | 600 | Finds silences in an audio clip's media and optionally marks or cuts them out. |
+| `premiere_transcript` | write | 1800 | Transcribes an audio clip with whisper into timeline segments and words, an `.srt` and captions. |
 | `premiere_markers_add` | write | 300 | Adds sequence markers or a beat grid. |
 | `premiere_markers_edit` | destructive | 300 | Lists, updates or deletes sequence markers. |
 | `premiere_mogrt_add` | write | 300 | Places a Motion Graphics template and sets its text. |
@@ -61,6 +68,9 @@ required.
 | `premiere_export` | destructive | 1800 | Exports a sequence with a preset. |
 | `premiere_encode` | destructive | 1800 | Queues a sequence in Media Encoder. |
 | `premiere_interchange` | destructive | 600 | Exports FCP XML, AAF or OMF, or imports an FCP XML. |
+| `premiere_loudness` | destructive | 600 | Measures a file's loudness against a target and optionally writes a normalized copy. |
+| `premiere_item_new` | write | 300 | Creates bars and tone, black video or transparent video in the project. |
+| `premiere_render` | write | 1800 | Reports a sequence's unrendered ranges and optionally renders it. |
 
 ### `premiere_status`
 
@@ -117,26 +127,33 @@ Returns `project`, `master`, `fps`, `frames`, `cut_frames`, `transitions`, `warn
 
 Opens, creates, saves or closes a `.prproj`. `new` refuses an existing path unless `replace`.
 `close` saves only when `save`. `close_others` closes every other open project unsaved after `open`
-or `new`; `open` in the result is the number of open projects.
+or `new`; `open` in the result is the number of open projects. `save` saves the active project in place;
+with `path` it saves the project as that file, which Premiere then keeps open in place of the old one
+(`saved_from`). The old file keeps its last save. Save as refuses the active project's own path, another
+open project's path, and an existing file unless `replace`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `action` | `open`, `new`, `save`, `close` | required | What to do. |
-| `path` | string | none | Required by `open` and `new`. |
-| `replace` | boolean | `false` | Let `new` replace an existing file. |
+| `path` | string | none | Required by `open` and `new`; with `save`, the file to save as. |
+| `replace` | boolean | `false` | Let `new` or `save` replace an existing file. |
 | `save` | boolean | `false` | Save before `close`. |
 | `close_others` | boolean | `false` | Close all other projects without saving. |
 
-Returns `project`, `name`, `open`, `sequences`, `closed`, `warnings`.
+Returns `project`, `name`, `open`, `sequences`, `closed`, `saved_from`, `warnings`.
 
 ### `premiere_inspect`
 
-Reports bins, project items (media path, offline state, duration, frame rate, frame size, label),
-sequences with every track's clips and transitions, and sequence markers, all in seconds.
+Reports bins, project items (id, media path, offline state, duration, frame rate, frame size, label),
+sequences (id, whether it is the active one) with every track's clips and transitions, and sequence
+markers, all in seconds. A clip's `in_point` and `out_point` are source seconds, `speed` is percent and
+`reversed` is true when it plays backwards. A name several sequences share lists each of them.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `sequence` | string | none | Limit the report to one sequence. |
+| `sequence` | string | none | Limit the report to the sequence with this id, or to every one with this name. |
+| `items` | boolean | `true` | List the project items; `false` leaves `items` empty and reads no item metadata. |
+| `tracks` | boolean | `true` | List each sequence's tracks and markers; `false` leaves `video`, `audio` and `markers` empty. |
 
 Returns `project`, `bins`, `items`, `sequences`, `warnings`.
 
@@ -181,23 +198,29 @@ Returns `items`, `clips`, `warnings`.
 
 ### `premiere_import`
 
-Imports files into a bin, created when missing; the project root when `bin` is empty.
+Imports files, or the compositions of an After Effects project, into a bin, created when missing; the
+project root when `bin` is empty. Give exactly one of `files` or `ae_project`. A composition becomes one
+project item named `<comp>/<project>.aep`; a name the project does not hold imports nothing and fails.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `files` | list of string | required | At least one absolute path. |
+| `files` | list of string | none | At least one absolute path. |
 | `bin` | string | none | Target bin name. |
+| `ae_project` | string | none | Absolute `.aep` path whose compositions to import. |
+| `comps` | list of string | none | Composition names to import from `ae_project`; all when omitted. |
+
+Each `imported` entry has `name`, `id` and `media_path`.
 
 Returns `bin`, `imported`, `warnings`.
 
 ### `premiere_items`
 
-Organizes one project item, addressed by media path or name (bins by name). Clip items cannot be
-deleted from a script; `remove` deletes bins only, with their contents.
+Organizes one project item, addressed by id, media path or name (bins by id or name). Clip items
+cannot be deleted from a script; `remove` deletes bins only, with their contents.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `item` | string | required | Media path or name. |
+| `item` | string | required | Id, media path or name. |
 | `rename` | string | none | New name. |
 | `bin` | string | none | Move to this bin, created when missing. |
 | `label` | integer | none | Color label 0 to 15. |
@@ -220,7 +243,7 @@ and their clips from every sequence, and is refused when the bin holds items unl
 | `name` | string | none | The bin. |
 | `parent` | string | none | Parent bin for `create`; the root when empty. |
 | `new_name` | string | none | New name for `rename`. |
-| `items` | list of string | none | Media paths or names for `move`. |
+| `items` | list of string | none | Ids, media paths or names for `move`. |
 | `force` | boolean | `false` | Delete a bin that holds items. |
 
 Returns `action`, `bin`, `moved`, `deleted`, `warnings`.
@@ -232,7 +255,7 @@ the new media. The call checks the result through the project.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `item` | string | required | Media path or name. |
+| `item` | string | required | Id, media path or name. |
 | `path` | string | required | The new file. |
 
 Returns `name`, `previous_path`, `media_path`, `offline`, `verified`, `sequence_clips`, `warnings`.
@@ -245,11 +268,22 @@ Creates an empty sequence with the settings of a project item or of a `.sqpreset
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | Sequence name. |
-| `clip` | string | none | Project item (media path or name). |
+| `clip` | string | none | Project item (id, media path or name). |
 | `preset` | string | none | Absolute `.sqpreset` path or a name `premiere_presets` lists. |
 | `bin` | string | none | Bin for the new sequence. |
 
 Returns `name`, `id`, `fps`, `width`, `height`, `video_tracks`, `audio_tracks`, `warnings`.
+
+### `premiere_sequence_open`
+
+Makes a sequence the active one, open in the Timeline panel. The tools that take `sequence` act on
+the active sequence when it is omitted.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `sequence` | string | required | Sequence id or name. |
+
+Returns `sequence`, `id`, `warnings`.
 
 ### `premiere_sequence_set`
 
@@ -271,35 +305,41 @@ Returns `sequence`, `nested`, `duplicate`, `deleted`, `sequences`, `warnings`.
 
 ### `premiere_tracks`
 
-Adds video and stereo audio tracks after the last one and sets mute, lock and target state per
-track. At least one of them is required.
+Adds video and stereo audio tracks after the last one and sets mute, lock and target state and audio
+track volume per track. At least one of them is required. Each audio track in the result has `volume`, the
+track Volume as Premiere shows it: linear gain to two decimals, where 1.00 is 0 dB.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `add_video` | integer | `0` | Video tracks to add, 0 to 20. |
 | `add_audio` | integer | `0` | Audio tracks to add, 0 to 20. |
-| `tracks` | list of object | none | Each has `kind`, `track` and any of `muted`, `locked`, `targeted`. |
+| `tracks` | list of object | none | Each has `kind`, `track` and any of `muted`, `locked`, `targeted`, `volume_db` (audio tracks, -96 to 6). |
 | `sequence` | string | none | The sequence. |
 
 Returns `sequence`, `before`, `after`, `tracks`, `warnings`.
 
 ### `premiere_clip_place`
 
-Places a project item on a track at a time, with optional source in and out. A file that is not in the
-project is imported first.
+Places a project item on a track at a time, with optional source in and out, or many items with
+`clips` in one Premiere job, in list order. Give `item` and `at`, or `clips`. A file that is not in the
+project is imported first. With `clips`, every track and item is found, and files are imported, before
+the first clip is placed, so a missing track or item places nothing; an `insert` moves the clips after
+it, including clips placed earlier in the list, and each returned clip is read right after its own
+placement. The result has `clip` for `item` and `at`, and `clips` for `clips`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `item` | string | required | Media path or name. |
-| `at` | number | required | Timeline start in seconds. |
+| `item` | string | none | Id, media path or name. |
+| `at` | number | none | Timeline start in seconds. |
 | `kind` | `video`, `audio` | `"video"` | Track kind. |
 | `track` | integer | `0` | Track index. |
 | `in_point` | number | none | Source in point in seconds. |
 | `out_point` | number | none | Source out point in seconds. |
 | `mode` | `overwrite`, `insert` | `"overwrite"` | Replace what is there or push it right. |
+| `clips` | list of object | none | Up to 500 clips instead of `item` and `at`, each with `item`, `at` and any of `kind`, `track`, `in_point`, `out_point`, `mode`; a field an entry leaves out takes the call's value. |
 | `sequence` | string | none | The sequence. |
 
-Returns `sequence`, `clip`, `warnings`.
+Returns `sequence`, `clip` or `clips`, `warnings`.
 
 ### `premiere_clip_edit`
 
@@ -328,8 +368,9 @@ Returns `sequence`, `clip`, `removed`, `note`, `warnings`.
 
 ### `premiere_clip_copy`
 
-Places another copy of a clip (same media, same source range) at `to_time`, optionally on another
-track of the same kind. The copy overwrites what is there and does not carry effects.
+Places another copy of a clip (same project item, source range, speed and direction) at `to_time`,
+optionally on another track of the same kind. The copy overwrites what is there and does not carry
+effects. A slowed clip is refused when the copy would grow into a clip after `to_time`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -350,7 +391,7 @@ past the end of the media is undone and reported. Exactly one of `offset` and `i
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `offset` | number | none | Seconds to move the source in point; positive shows later footage. |
+| `offset` | number | none | Source seconds to move the in point; positive shows later footage. |
 | `in_point` | number | none | Set the source in point. |
 | `kind` | `video`, `audio` | `"video"` | Track kind. |
 | `track` | integer | `0` | Track index. |
@@ -385,6 +426,7 @@ Returns `clip`, `speed`, `reversed`, `start`, `end`, `duration`, `warnings`.
 ### `premiere_clip_fit`
 
 Sets a video clip's Motion Scale and centers it so its source fits inside the frame or covers it.
+Widths count the pixel aspect ratio of the source and of the sequence.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -394,12 +436,13 @@ Sets a video clip's Motion Scale and centers it so its source fits inside the fr
 | `position_index` | integer | none | Address by place on the track. |
 | `sequence` | string | none | The sequence. |
 
-Returns `clip`, `source`, `sequence_size`, `scale`, `warnings`.
+Returns `clip`, `source`, `pixel_aspect`, `sequence_size`, `scale`, `warnings`.
 
 ### `premiere_clip_props`
 
-Sets Motion position, scale and rotation, Opacity and audio Volume on a clip.
-`keyframes` animate the properties they set and win over the static value.
+Sets Motion position, scale and rotation, Opacity, audio Volume and audio Pan on a clip.
+`keyframes` animate the properties they set, except `pan`, and win over the static value. Key times
+follow a retimed clip's speed; keyframes on a reversed clip are refused.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -410,8 +453,9 @@ Sets Motion position, scale and rotation, Opacity and audio Volume on a clip.
 | `position` | pair of numbers | none | Pixels from the top left. |
 | `scale` | number | none | Percent. |
 | `rotation` | number | none | Degrees. |
-| `opacity` | number | none | Percent. |
-| `volume_db` | number | none | dB; 0 is unity. |
+| `opacity` | number | none | Percent, 0 to 100. |
+| `volume_db` | number | none | dB, -96 to 15; 0 is unity. |
+| `pan` | number | none | Audio clips only: -100 left to 100 right. |
 | `keyframes` | list of object | none | Each has `time` (seconds from the clip's start) and any of `position`, `scale`, `rotation`, `opacity` (0 to 100), `volume_db` (-96 to 15). |
 | `sequence` | string | none | The sequence. |
 
@@ -438,6 +482,8 @@ Returns `clip`, `keyframes`, `warnings`.
 
 Basic color correction on a video clip with Lumetri Color, added when the clip has none. `exposure` is
 in stops from -5 to 5, `saturation` runs 0 to 200 (100 is neutral) and the others run -100 to 100.
+`look` applies a Lumetri look (preset) first; each look adds its own Lumetri Color component and the
+values go to the clip's first one. `list_looks` returns the look names and takes no other argument.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -451,12 +497,14 @@ in stops from -5 to 5, `saturation` runs 0 to 200 (100 is neutral) and the other
 | `tint` | number | none | Tint. |
 | `saturation` | number | none | Saturation. |
 | `vibrance` | number | none | Vibrance. |
+| `look` | string | none | Look name from `list_looks`, applied before the values. |
+| `list_looks` | boolean | `false` | Return the look names and nothing else. |
 | `track` | integer | `0` | Video track index. |
 | `at` | number | none | Address by time. |
 | `position_index` | integer | none | Address by place on the track. |
 | `sequence` | string | none | The sequence. |
 
-Returns `clip`, `applied`, `warnings`.
+Returns `clip`, `applied`, `look`, `looks`, `warnings`.
 
 ### `premiere_effect_add`
 
@@ -476,8 +524,9 @@ Returns `clip`, `components_before`, `components`, `warnings`.
 
 ### `premiere_effect_set`
 
-Sets parameters of a clip's component by display name (Motion, Opacity, Lumetri Color, Crop, ...), or
-lists them. Either `params` or `list` is required.
+Sets parameters of a clip's component by display name (Motion, Opacity, Lumetri Color, Crop, ...),
+lists them, or with `remove` deletes an added effect from the clip. Exactly one of `params`, `list` and
+`remove` is required; `remove` needs `component` and is checked by the clip's component count.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -485,34 +534,36 @@ lists them. Either `params` or `list` is required.
 | `params` | list of object | none | Each has `name`, one of `value`, `color` (`#RRGGBB`) or `keyframes`, and `index` (which of several parameters share the name). A keyframe has `time` (seconds from the clip's start), `value` or `color`, and `interpolation` (`linear`, `hold`, `bezier`). |
 | `list` | boolean | `false` | Return the parameters with their values. |
 | `component_index` | integer | `0` | Which of several components share the name. |
+| `remove` | boolean | `false` | Remove the component from the clip. |
 | `kind` | `video`, `audio` | `"video"` | Track kind. |
 | `track` | integer | `0` | Track index. |
 | `at` | number | none | Address by time. |
 | `position_index` | integer | none | Address by place on the track. |
 | `sequence` | string | none | The sequence. |
 
-Returns `clip`, `applied`, `components`, `warnings`.
+Returns `clip`, `applied`, `components`, `removed`, `warnings`.
 
 ### `premiere_transition_add`
 
-Adds a QE transition at the start or end of a clip. `alignment` 0 starts the transition at the cut,
-0.5 centers it, 1 ends it there. A transition needs source handles on both sides to reach its full
-length.
+Adds a QE transition at the start or end of a clip, or with `remove` deletes the transition at that
+edge. `alignment` 0 starts the transition at the cut, 0.5 centers it, 1 ends it there. A transition needs
+source handles on both sides to reach its full length. `remove` takes only the clip and `edge`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `transition` | string | `"Cross Dissolve"` | A name `premiere_transitions` lists or an alias. |
-| `frames` | integer | `12` | Length in frames, 1 to 600. |
+| `transition` | string | none | A name `premiere_transitions` lists or an alias; Cross Dissolve when omitted. |
+| `frames` | integer | none | Length in frames, 1 to 600; 12 when omitted. |
 | `kind` | `video`, `audio` | `"video"` | Track kind. |
 | `track` | integer | `0` | Track index. |
 | `at` | number | none | Address by time. |
 | `position_index` | integer | none | Address by place on the track. |
 | `edge` | `start`, `end` | `"start"` | Which edge of the clip. |
-| `alignment` | number | `0.5` | 0 to 1. |
+| `alignment` | number | none | 0 to 1; 0.5 when omitted. |
 | `single_sided` | boolean | `false` | One-sided transition. |
+| `remove` | boolean | `false` | Remove the transition at `edge` instead. |
 | `sequence` | string | none | The sequence. |
 
-Returns `clip`, `transition`, `warnings`.
+Returns `clip`, `transition`, `removed`, `warnings`.
 
 ### `premiere_razor`
 
@@ -530,8 +581,9 @@ Returns `sequence`, `cuts`, `clips_before`, `clips_after`, `warnings`.
 
 ### `premiere_gaps`
 
-Lists or closes empty gaps: time ranges with no clip on any unlocked track. `close` moves every later
-clip left, last gap first, so tracks stay in sync.
+Lists or closes empty gaps: time ranges with no clip on any unlocked track. `close` moves each later
+clip left once, by the length of the gaps before it, so tracks stay in sync; `moved` counts the clips
+moved.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -544,34 +596,93 @@ Returns `sequence`, `gaps`, `closed`, `moved`, `remaining`, `warnings`.
 
 ### `premiere_range_remove`
 
-Cuts a time range out of every unlocked track: clips are split at both times and the ones inside are
-removed. `extract` also moves later clips left to close the hole; `lift` leaves it empty.
+Cuts a time range out of every unlocked track, or many with `ranges` in one Premiere job: clips are
+split at both times and the ones inside are removed. `extract` also moves each later clip left once, by
+the length removed before it, to close the holes; `lift` leaves them empty. Give `start` and `end`, or
+`ranges`. Range times are the timeline's before anything is removed; ranges are sorted, and ranges that
+overlap are refused before Premiere is called. The result's `start` and `end` bound all the ranges,
+`ranges` lists each one on the frame grid and `moved` counts the clips moved.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `start` | number | required | Range start in seconds. |
-| `end` | number | required | Range end in seconds. |
-| `mode` | `lift`, `extract` | `"extract"` | Close the hole or leave it. |
+| `start` | number | none | Range start in seconds. |
+| `end` | number | none | Range end in seconds. |
+| `mode` | `lift`, `extract` | `"extract"` | Close the holes or leave them. |
+| `ranges` | list of object | none | Up to 500 ranges instead of `start` and `end`, each with `start` and `end`. |
 | `sequence` | string | none | The sequence. |
 
-Returns `sequence`, `mode`, `start`, `end`, `removed`, `moved`, `sequence_end`, `warnings`.
+Returns `sequence`, `mode`, `start`, `end`, `ranges`, `removed`, `moved`, `sequence_end`, `warnings`.
 
 ### `premiere_scene_detect`
 
-Finds hard cuts inside a placed video clip from its media (an ffmpeg scene score above `threshold`)
-and returns them as timeline seconds. Needs `ffmpeg`.
+Finds hard cuts inside a placed video clip and returns them as timeline seconds, through the clip's
+speed and direction. `engine` `ffmpeg` reads the media (an ffmpeg scene score above `threshold`), decodes
+only the clip's source range and needs `ffmpeg`. `engine` `premiere` runs Premiere's own scene edit
+detection on that clip alone, restores the selection after, and always edits: `cuts` splits the clip (and
+its linked audio) and `markers` adds markers to the clip's project item at source times, reported here
+on the timeline; a marker the item already had is not reported again. It refuses `apply` `report`,
+`threshold` and `include_audio`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `track` | integer | `0` | Video track index. |
 | `at` | number | none | Address by time. |
 | `position_index` | integer | none | Address by place on the track. |
-| `threshold` | number | `0.3` | Scene score between 0 and 1, exclusive. |
+| `threshold` | number | none | Scene score between 0 and 1, exclusive; 0.3 with `ffmpeg`. |
 | `apply` | `report`, `cuts`, `markers` | `"report"` | Only report, split the clip at each cut, or add a marker per cut. |
-| `include_audio` | boolean | `false` | With `cuts`, split the audio tracks too. |
+| `include_audio` | boolean | `false` | With `cuts`, split the audio tracks too (`ffmpeg`). |
+| `engine` | `ffmpeg`, `premiere` | `"ffmpeg"` | Where the cuts come from. |
 | `sequence` | string | none | The sequence. |
 
 Returns `clip`, `cuts`, `applied`, `clips_after`, `markers`, `warnings`.
+
+### `premiere_silence`
+
+Finds the silences inside a placed audio clip from its media (ffmpeg `silencedetect`: quieter than
+`noise_db` for at least `min_seconds`) and returns them as timeline seconds, through the clip's speed
+and direction. Each silence keeps `pad` seconds at both ends, and one shorter than a frame is left out.
+`lift` and `extract` cut every silence out of every unlocked track in one `premiere_range_remove` job
+and report the silences on the frame grid where they were cut. Needs `ffmpeg`.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `track` | integer | `0` | Audio track index. |
+| `at` | number | none | Address by time. |
+| `position_index` | integer | none | Address by place on the track. |
+| `noise_db` | number | `-35` | Silence level in dBFS, -90 to 0. |
+| `min_seconds` | number | `0.5` | Shortest silence, in seconds. |
+| `pad` | number | `0.1` | Seconds of silence kept at each end. |
+| `apply` | `report`, `markers`, `lift`, `extract` | `"report"` | Only report, add a marker per silence, or cut them out, leaving or closing the holes. |
+| `sequence` | string | none | The sequence. |
+
+Returns `clip`, `silences`, `applied`, `markers`, `removed`, `moved`, `sequence_end`, `warnings`.
+
+### `premiere_transcript`
+
+Transcribes the used range of a placed audio clip (the first audio stream, extracted by `ffmpeg` to
+16 kHz mono) and returns segments and words as timeline seconds, through the clip's speed and direction.
+`srt` writes the segments as an `.srt` in timeline seconds; `captions` imports that file as a caption
+track from time 0 through the `premiere_captions` path and needs `srt`. A `model` name runs the
+`whisper` command (openai-whisper), which downloads a model it does not have yet; an absolute path to a
+local model folder runs `mlx_audio.stt.generate` (mlx-audio) on that folder. A missing folder or an
+unknown name is refused before Premiere Pro is called. Without `model`, the `CAVI_WHISPER_MODEL`
+environment variable is used, else `base`.
+
+To cut by text, pass the `start` and `end` of the words to remove as `ranges` of `premiere_range_remove`:
+one job removes them from every unlocked track.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `track` | integer | `0` | Audio track index. |
+| `at` | number | none | Address by time. |
+| `position_index` | integer | none | Address by place on the track. |
+| `model` | string | none | A whisper model name (`tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`, `turbo`) or an absolute path to a local model folder. |
+| `language` | string | none | Spoken language code; detected when omitted. |
+| `srt` | string | none | Absolute path of the `.srt` to write. |
+| `captions` | boolean | `false` | Import the `.srt` as a caption track. |
+| `sequence` | string | none | The sequence. |
+
+Returns `clip`, `language`, `segments`, `words`, `srt`, `captions`, `warnings`.
 
 ### `premiere_markers_add`
 
@@ -581,7 +692,7 @@ beat of each bar `downbeat`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `markers` | list of object | none | Each has `time`, `name` (default empty), `comment` (default empty) and `duration` (default 0); at most 5000. |
+| `markers` | list of object | none | Each has `time`, `name` (default empty), `comment` (default empty), `duration` (default 0), `color` (0 to 7), `type` (`comment`, `chapter`, `segmentation`, `weblink`) and `url` (with `weblink` only); at most 5000. |
 | `beat_grid` | object | none | `bpm`, `beats_per_bar` (default 4), `start` (default 0) and `end`. |
 | `sequence` | string | none | The sequence. |
 
@@ -589,7 +700,8 @@ Returns `sequence`, `added`, `total`, `warnings`.
 
 ### `premiere_markers_edit`
 
-Lists sequence markers, or updates or deletes one by time-order index or start time, or all of them.
+Lists sequence markers with their `color`, `type` and, for web links, `url`, or updates or deletes one
+by time-order index or start time, or all of them. A moved marker keeps its color and type.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -601,6 +713,9 @@ Lists sequence markers, or updates or deletes one by time-order index or start t
 | `comment` | string | none | New comment for `update`. |
 | `move_to` | number | none | New start time for `update`. |
 | `duration` | number | none | New duration for `update`. |
+| `color` | integer | none | New color index for `update`, 0 to 7. |
+| `type` | `comment`, `chapter`, `segmentation`, `weblink` | none | New type for `update`; `weblink` needs `url`. |
+| `url` | string | none | Link of a `weblink` marker. |
 | `sequence` | string | none | The sequence. |
 
 Returns `sequence`, `total`, `markers`, `updated`, `deleted`, `warnings`.
@@ -686,7 +801,7 @@ Returns `sequence`, `master`, `fps`, `frames`, `expected_frames`, `complete`, `w
 
 Queues a sequence in Adobe Media Encoder, started when needed, and starts the batch. Premiere Pro
 stays free; completion is judged by the output file, no process holding it open and the `ffprobe`
-frame count.
+frame count. A job Media Encoder fails ends the call with its message.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
@@ -701,15 +816,77 @@ Returns `sequence`, `master`, `fps`, `frames`, `expected_frames`, `complete`, `w
 ### `premiere_interchange`
 
 Exports a sequence as FCP XML (`xml`), AAF or OMF to an absolute path, or imports an FCP XML
-(`import_xml`) into the project. The file or the new sequence is checked.
+(`import_xml`) into the project. The file or the new sequence is checked. An argument the action does not
+use is refused: `audio_rate` and `bits` are for AAF and OMF, and `import_xml` takes only `path`.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `action` | `xml`, `aaf`, `omf`, `import_xml` | required | What to do. |
 | `path` | string | required | Absolute path of the file. |
 | `replace` | boolean | `false` | Replace an existing file. |
-| `audio_rate` | integer | `48000` | Audio rate for AAF and OMF, 8000 to 192000. |
-| `bits` | `16`, `24` | `16` | Audio bit depth for AAF and OMF. |
+| `audio_rate` | integer | none | Audio rate for AAF and OMF, 8000 to 192000; 48000 when omitted. |
+| `bits` | `16`, `24` | none | Audio bit depth for AAF and OMF; 16 when omitted. |
 | `sequence` | string | none | The sequence to export. |
 
 Returns `action`, `path`, `size`, `sequence`, `imported`, `warnings`.
+
+### `premiere_loudness`
+
+Measures the integrated loudness (LUFS), loudness range (LU) and true peak (dBTP) of a file's first audio
+stream with ffmpeg `ebur128=peak=true`, and compares them with a target. Presets: `streaming` -14 LUFS
+and -1 dBTP, `podcast` -16 and -1, `ebu_r128` -23 and -1, `atsc_a85` -24 and -2; without `target` and
+`target_lufs` the target is `streaming`. `target_lufs` gives an explicit target with `max_true_peak`
+(-1 when omitted); a preset together with either is refused. `passes` is true when the integrated loudness
+is within `tolerance` LU of the target and the true peak is at or below the ceiling. `normalize` writes a
+two-pass `loudnorm` copy at that absolute path with the video stream copied and the audio at the
+original sample rate, and reports the copy's measured values and `passes` under `normalized`; an existing
+file is refused unless `replace` is true. Without `normalize` nothing is written. Needs `ffmpeg`; no
+Premiere Pro.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `file` | string | required | Absolute path of the media to measure. |
+| `target` | `streaming`, `podcast`, `ebu_r128`, `atsc_a85` | none | Preset target. |
+| `target_lufs` | number | none | Explicit integrated loudness target, -70 to -5. |
+| `max_true_peak` | number | none | Explicit true peak ceiling in dBTP, -9 to 0; -1 with `target_lufs`. |
+| `tolerance` | number | `1` | Allowed distance from the target, in LU, 0 to 12. |
+| `normalize` | string | none | Absolute path of the normalized copy. |
+| `replace` | boolean | `false` | Overwrite an existing `normalize` file. |
+
+Returns `file`, `integrated_lufs`, `loudness_range_lu`, `true_peak_dbtp`, `target_lufs`, `max_true_peak`, `tolerance`, `passes`, `normalized`, `warnings`.
+
+### `premiere_item_new`
+
+Creates a project item through the QE project: `bars_and_tone`, `black_video` or `transparent_video`.
+Width, height and frame rate default to the sequence's; `bars_and_tone` ignores them and is Premiere's
+"HD Bars and Tone" (1920x1080). `name` renames the item and `bin` moves it into a bin, created
+when missing. The item is found by comparing the project's items before and after; a call that adds none
+is an error.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `kind` | `bars_and_tone`, `black_video`, `transparent_video` | required | The item to create. |
+| `name` | string | none | Name of the item. |
+| `bin` | string | none | Bin to move it into. |
+| `width` | integer | none | Frame width. |
+| `height` | integer | none | Frame height. |
+| `fps` | number | none | Frame rate. |
+| `sequence` | string | none | The sequence whose size and rate are the defaults. |
+
+Returns `name`, `id`, `kind`, `bin`, `warnings`.
+
+### `premiere_render`
+
+Reports the sequence's unrendered ranges from the QE sequence's `getRedBarTimes` (needs a render) and
+`getYellowBarTimes` (renders in real time) as timeline seconds. `render` first runs `renderAll` or
+`renderPreview` (`mode`) on the whole sequence and returns the ranges before (`before`) and after. Both
+calls render the whole sequence; a range is not offered. Frames rendered earlier in the session are
+reused, so a sequence can read as rendered before the call.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `action` | `status`, `render` | `"status"` | Report only, or render first. |
+| `mode` | `all`, `preview` | `"all"` | With `render`: `renderAll` or `renderPreview`. |
+| `sequence` | string | none | The sequence. |
+
+Returns `sequence`, `red`, `yellow`, `before`, `warnings`.

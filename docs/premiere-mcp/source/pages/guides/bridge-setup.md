@@ -41,7 +41,8 @@ The server writes `<id>.job` into `~/Library/Application Support/cavi-bridge-rel
 names the BridgeTalk target and the script follows. The relay polls the folder every 200 ms, sends the
 script to the target application and writes `<id>.reply`: `ok` or `error`, then the result. The
 relay does not know about Premiere Pro; the target is a parameter. Mailbox files older than a day are
-removed.
+removed. The server touches `answered` in the folder on every reply; a relay that answered since Bridge
+started and then falls silent has stalled, and the server restarts Bridge once with an Apple Event.
 
 Headless After Effects (`-noui`) has no BridgeTalk and cannot serve as the relay.
 

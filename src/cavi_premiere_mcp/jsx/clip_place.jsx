@@ -1,43 +1,28 @@
-// Place a project item (or an importable file) on a track at a time. Input: {sequence, item, kind
-// (video|audio), track, at, in_point, out_point, mode (overwrite|insert)}. Seconds.
+// Place project items (or importable files) on the tracks of one sequence, in list order. Input:
+// {sequence, clips: [{item, kind (video|audio), track, at, in_point, out_point, mode (overwrite|insert),
+// speed, reversed}]}. Seconds; speed in percent. Every track and item is found, and files no item holds are
+// imported, before the first placement.
 function run(A, report) {
-    var sequence = findSequence(A.sequence), lane = track(sequence, A.kind, A.track), source, was, placed = null;
-    try {
-        source = findItem(A.item);
-    } catch (error) {
-        if (!new File(A.item).exists) {
-            throw error;
+    var sequence = findSequence(A.sequence), lanes = [], sources = [], missing = [], seen = {}, index = itemIndex(),
+        i, spec;
+    for (i = 0; i < A.clips.length; i++) {
+        spec = A.clips[i];
+        lanes.push(track(sequence, spec.kind, spec.track));
+        if (!itemsFor(spec.item, index).length && new File(spec.item).exists && !entriesOf(seen, spec.item)) {
+            addTo(seen, spec.item, true);
+            missing.push(spec.item);
         }
-        app.project.importFiles([A.item], true, app.project.rootItem, false);
-        source = findItem(A.item);
     }
-    was = {in_point: secs(source.getInPoint()), out_point: secs(source.getOutPoint())};
-    if (A.in_point !== null && A.in_point !== undefined) {
-        source.setInPoint(A.in_point, 4);
+    if (missing.length) {
+        app.project.importFiles(missing, true, app.project.rootItem, false);
+        index = itemIndex();
     }
-    if (A.out_point !== null && A.out_point !== undefined) {
-        source.setOutPoint(A.out_point, 4);
-    }
-    try {
-        if (A.mode === "insert") {
-            lane.insertClip(source, A.at);
-        } else {
-            lane.overwriteClip(source, A.at);
-        }
-    } finally {
-        // The in and out points were only for this placement.
-        source.setInPoint(was.in_point, 4);
-        source.setOutPoint(was.out_point, 4);
-    }
-    each(lane.clips, function (clip, i) {
-        if (!placed && Math.abs(secs(clip.start) - A.at) < 0.001) {
-            placed = {position: i, name: clip.name, start: secs(clip.start), end: secs(clip.end),
-                in_point: secs(clip.inPoint), out_point: secs(clip.outPoint), media_path: mediaPath(clip.projectItem)};
-        }
-    });
-    if (!placed) {
-        fail("The clip is not on " + A.kind + " track " + A.track + " at " + A.at + " s");
+    for (i = 0; i < A.clips.length; i++) {
+        sources.push(findItem(A.clips[i].item, index));
     }
     report.sequence = sequence.name;
-    report.clip = placed;
+    report.clips = [];
+    for (i = 0; i < A.clips.length; i++) {
+        report.clips.push(place(sequence, lanes[i], sources[i], A.clips[i]));
+    }
 }

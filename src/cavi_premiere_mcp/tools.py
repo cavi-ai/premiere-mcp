@@ -46,8 +46,10 @@ from .models import (
     NestSpec,
     NewMarker,
     NewSequence,
+    Opened,
     Param,
     Placed,
+    Placement,
     Presets,
     Project,
     Props,
@@ -111,24 +113,30 @@ async def premiere_cut(
 @mcp.tool(annotations=DESTRUCTIVE)
 async def premiere_project(
         action: Annotated[Literal["open", "new", "save", "close"], Field(description="What to do with the project.")],
-        path: Annotated[str | None, Field(description="Absolute .prproj path; required for open and new.")] = None,
-        replace: Annotated[bool, Field(description="Let new overwrite an existing project file.")] = False,
+        path: Annotated[str | None, Field(description="Absolute .prproj path; required for open and new. With "
+                                                      "save, save the project as this file.")] = None,
+        replace: Annotated[bool, Field(description="Let new or save overwrite an existing project file.")] = False,
         save: Annotated[bool, Field(description="Save the project before close.")] = False,
         close_others: Annotated[bool, Field(description="After open or new, close every other open project "
                                                         "without saving.")] = False,
         timeout: Timeout = 300) -> Project:
-    """Open, create, save or close a .prproj. The result's open is the number of open projects."""
+    """Open, create, save or close a .prproj. save with path saves as that file, which Premiere then keeps
+    open in place of the old one. The result's open is the number of open projects."""
     return await asyncio.to_thread(host.project, action, path, replace, save, close_others, timeout)
 
 
 @mcp.tool(annotations=READ_ONLY)
 async def premiere_inspect(
-        sequence: Annotated[str | None, Field(description="Report only this sequence; every sequence when "
-                                                          "omitted.")] = None,
+        sequence: Annotated[str | None, Field(description="Report only the sequence with this id, or every one "
+                                                          "with this name; every sequence when omitted.")] = None,
+        items: Annotated[bool, Field(description="List the project items; false leaves items empty and skips "
+                                                 "reading each item's metadata.")] = True,
+        tracks: Annotated[bool, Field(description="List each sequence's tracks and markers; false leaves them "
+                                                  "empty.")] = True,
         timeout: Timeout = 300) -> Inspect:
-    """Bins, project items (media path, offline, duration, fps, size), sequences with each track's clips,
-    transitions and markers, all in seconds."""
-    return await asyncio.to_thread(host.inspect, sequence, timeout)
+    """Bins, project items (id, media path, offline, duration, fps, size), sequences (id, active) with each
+    track's clips, transitions and markers, all in seconds."""
+    return await asyncio.to_thread(host.inspect, sequence, timeout, False, items, tracks)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -145,18 +153,24 @@ async def premiere_presets() -> Presets:
 
 @mcp.tool(annotations=WRITES)
 async def premiere_import(
-        files: Annotated[list[str], Field(min_length=1, description="Absolute paths of the files to import.")],
+        files: Annotated[list[str] | None, Field(min_length=1, description="Absolute paths of the files to "
+                                                                           "import.")] = None,
         bin: Annotated[str | None, Field(description="Bin to import into, created when missing; the project "
                                                      "root when omitted.")] = None,
+        ae_project: Annotated[str | None, Field(description="Absolute .aep path whose compositions to import "
+                                                            "instead of files.")] = None,
+        comps: Annotated[list[str] | None, Field(min_length=1, description="Composition names to import from "
+                                                                           "ae_project; all when omitted.")] = None,
         timeout: Timeout = 300) -> Import:
-    """Import files into the project, into a bin when one is named."""
-    return await asyncio.to_thread(host.import_files, files, bin, timeout)
+    """Import files, or After Effects compositions (ae_project, optionally comps), into the project, into a
+    bin when one is named. Returns each imported item's name and id."""
+    return await asyncio.to_thread(host.import_files, files, bin, timeout, ae_project, comps)
 
 
 @mcp.tool(annotations=WRITES)
 async def premiere_sequence_new(
         name: Annotated[str, Field(description="Name of the new sequence.")],
-        clip: Annotated[str | None, Field(description="Project item (media path or name) whose settings the "
+        clip: Annotated[str | None, Field(description="Project item (media path, name or id) whose settings the "
                                                       "sequence takes.")] = None,
         preset: Annotated[str | None, Field(description="Sequence preset: absolute .sqpreset path or a name "
                                                         "premiere_presets lists.")] = None,
@@ -167,9 +181,17 @@ async def premiere_sequence_new(
 
 
 @mcp.tool(annotations=WRITES)
+async def premiere_sequence_open(
+        sequence: Annotated[str, Field(description="Sequence name or id; a shared name is refused.")],
+        timeout: Timeout = 300) -> Opened:
+    """Make a sequence the active one, which the other tools act on when no sequence is given."""
+    return await asyncio.to_thread(host.sequence_open, sequence, timeout)
+
+
+@mcp.tool(annotations=WRITES)
 async def premiere_clip_place(
-        item: Annotated[str, Field(description="Project item to place: media path or name.")],
-        at: Annotated[Seconds, Field(description="Sequence time where the clip starts, in seconds.")],
+        item: Annotated[str | None, Field(description="Project item to place: media path, name or id.")] = None,
+        at: Annotated[Seconds | None, Field(description="Sequence time where the clip starts, in seconds.")] = None,
         kind: Annotated[Kind, Field(description="Track type to place on.")] = "video",
         track: Annotated[Track, Field(description="0-based track index; 0 is V1 or A1.")] = 0,
         in_point: Annotated[Seconds | None, Field(description="Source in point, in seconds.")] = None,
@@ -177,10 +199,15 @@ async def premiere_clip_place(
         mode: Annotated[Literal["overwrite", "insert"], Field(description="overwrite replaces what is there; "
                                                                           "insert pushes later clips right.")]
         = "overwrite",
+        clips: Annotated[Annotated[list[Placement], Field(max_length=host.MAX_PLACEMENTS)] | None,
+                         Field(description="Several clips instead of item and at, placed in one job in this "
+                                           "order; each needs item and at, and takes the other fields from the "
+                                           "call when it leaves them out.")] = None,
         sequence: SequenceName = None, timeout: Timeout = 300) -> Placed:
-    """Place a project item on a track at a time; a file not yet imported is imported first."""
-    return await asyncio.to_thread(host.clip_place, sequence, item, kind, track, at, in_point, out_point, mode,
-                                   timeout)
+    """Place a project item on a track at a time, or many with clips in one job; a file not yet imported is
+    imported first. With clips, every track and item is found before the first clip is placed."""
+    return await asyncio.to_thread(host.place, sequence, item, at, kind, track, in_point, out_point, mode,
+                                   [c.model_dump() for c in clips or []], timeout)
 
 
 @mcp.tool(annotations=WRITES)
@@ -190,15 +217,19 @@ async def premiere_clip_props(
                                                                           "top left.")] = None,
         scale: Annotated[float | None, Field(description="Motion scale in percent.")] = None,
         rotation: Annotated[float | None, Field(description="Motion rotation in degrees.")] = None,
-        opacity: Annotated[float | None, Field(description="Opacity in percent.")] = None,
-        volume_db: Annotated[float | None, Field(description="Audio volume in dB.")] = None,
+        opacity: Annotated[Annotated[float, Field(ge=0, le=100)] | None,
+                           Field(description="Opacity in percent, 0 to 100.")] = None,
+        volume_db: Annotated[Annotated[float, Field(ge=-96, le=15)] | None,
+                             Field(description="Audio volume in dB, -96 to 15.")] = None,
+        pan: Annotated[Annotated[float, Field(ge=-100, le=100)] | None,
+                       Field(description="Audio clip pan, -100 left to 100 right; kind audio only.")] = None,
         keyframes: Annotated[list[Keyframe] | None, Field(description="Keyframes, timed in seconds from the "
                                                                       "clip's start.")] = None,
         sequence: SequenceName = None, timeout: Timeout = 300) -> Props:
-    """Set Motion, Opacity and audio Volume on a clip. keyframes animate the properties they set and win
-    over the static value."""
+    """Set Motion, Opacity, audio Volume and audio Pan on a clip. keyframes animate the properties they set
+    (not pan) and win over the static value."""
     props = {"position": position and list(position), "scale": scale, "rotation": rotation, "opacity": opacity,
-             "volume_db": volume_db}
+             "volume_db": volume_db, "pan": pan}
     frames = [{k: (list(v) if isinstance(v, tuple) else v) for k, v in key.model_dump().items() if v is not None}
               for key in keyframes or []]
     return await asyncio.to_thread(host.clip_props, sequence, kind, track, at, position_index, props, frames,
@@ -286,11 +317,11 @@ async def premiere_tracks(
         add_video: Annotated[int, Field(ge=0, le=20, description="Video tracks to add after the last one.")] = 0,
         add_audio: Annotated[int, Field(ge=0, le=20, description="Stereo audio tracks to add after the last "
                                                                  "one.")] = 0,
-        tracks: Annotated[list[TrackSet] | None, Field(description="Mute, lock and target state per "
+        tracks: Annotated[list[TrackSet] | None, Field(description="Mute, lock, target and audio volume per "
                                                                    "track.")] = None,
         sequence: SequenceName = None, timeout: Timeout = 300) -> Tracks:
-    """Add tracks and set mute, lock and target per track; returns the counts before and after and every
-    track's state."""
+    """Add tracks and set mute, lock, target and audio track volume per track; returns the counts before and
+    after and every track's state."""
     states = [t.model_dump() for t in tracks or []]
     return await asyncio.to_thread(host.tracks, sequence, add_video, add_audio, states, timeout)
 
@@ -333,14 +364,16 @@ async def premiere_effect_set(
                                                 "setting.")] = False,
         component_index: Annotated[int, Field(ge=0, description="Which of several components with the same "
                                                                 "name, 0-based.")] = 0,
+        remove: Annotated[bool, Field(description="Remove the component from the clip; give no params or "
+                                                  "list.")] = False,
         kind: ClipKind = "video", track: ClipTrack = 0, at: ClipAt = None, position_index: ClipIndex = None,
         sequence: SequenceName = None, timeout: Timeout = 300) -> EffectSet:
-    """Set or list parameters of a clip's component by display name. A param is a value, a #RRGGBB color or
-    keyframes (seconds from the clip's start; linear, hold or bezier); its index picks among parameters
-    that share a name. list without component lists every component."""
+    """Set or list parameters of a clip's component by display name, or remove an added effect. A param is
+    a value, a #RRGGBB color or keyframes (seconds from the clip's start; linear, hold or bezier); its index
+    picks among parameters that share a name. list without component lists every component."""
     specs = [p.model_dump(exclude_none=True) for p in params or []]
     return await asyncio.to_thread(host.effect_set, sequence, kind, track, at, position_index, component,
-                                   component_index, list, specs, timeout)
+                                   component_index, list, specs, timeout, remove)
 
 
 @mcp.tool(annotations=WRITES)
@@ -356,7 +389,8 @@ async def premiere_clip_fit(
 
 @mcp.tool(annotations=DESTRUCTIVE)
 async def premiere_items(
-        item: Annotated[str, Field(description="Project item (media path or name), or a bin by name.")],
+        item: Annotated[str, Field(description="Project item (media path, name or id), or a bin by name or "
+                                               "id.")],
         rename: Annotated[str | None, Field(description="New item name.")] = None,
         bin: Annotated[str | None, Field(description="Bin to move the item to, created when missing.")] = None,
         label: Annotated[Annotated[int, Field(ge=0, le=15)] | None,
@@ -380,40 +414,50 @@ async def premiere_items(
 async def premiere_scene_detect(
         track: Annotated[Track, Field(description="0-based video track index of the clip; 0 is V1.")] = 0,
         at: ClipAt = None, position_index: ClipIndex = None,
-        threshold: Annotated[float, Field(gt=0, lt=1, description="ffmpeg scene score a cut must exceed.")] = 0.3,
+        threshold: Annotated[float | None, Field(gt=0, lt=1, description="ffmpeg scene score a cut must exceed; "
+                                                                         "0.3 when omitted. Not for premiere.")]
+        = None,
         apply: Annotated[Literal["report", "cuts", "markers"],
                          Field(description="report only, split the clip at each cut, or add a marker per "
-                                           "cut.")] = "report",
+                                           "cut. premiere cannot report.")] = "report",
         include_audio: Annotated[bool, Field(description="With cuts, split every track, audio "
-                                                         "included.")] = False,
+                                                         "included. Not for premiere.")] = False,
+        engine: Annotated[Literal["ffmpeg", "premiere"],
+                          Field(description="ffmpeg reads the media; premiere runs Premiere's own scene edit "
+                                            "detection, whose markers go on the clip's project "
+                                            "item.")] = "ffmpeg",
         sequence: SequenceName = None, timeout: Timeout = 600) -> Scenes:
-    """Find hard cuts inside a placed video clip from its media and return them as timeline seconds;
-    optionally split the clip or add a marker at each."""
+    """Find hard cuts inside a placed video clip and return them as timeline seconds; optionally split the
+    clip or add a marker at each."""
     return await asyncio.to_thread(host.scene_detect, sequence, track, at, position_index, threshold, apply,
-                                   include_audio, timeout)
+                                   include_audio, timeout, engine)
 
 
 @mcp.tool(annotations=WRITES)
 async def premiere_transition_add(
-        transition: Annotated[str, Field(description="Transition name premiere_transitions lists, or an "
-                                                     "alias.")] = "Cross Dissolve",
-        frames: Annotated[int, Field(ge=1, le=600, description="Transition length in frames.")] = 12,
+        transition: Annotated[str | None, Field(description="Transition name premiere_transitions lists, or an "
+                                                            "alias; Cross Dissolve when omitted.")] = None,
+        frames: Annotated[Annotated[int, Field(ge=1, le=600)] | None,
+                          Field(description="Transition length in frames; 12 when omitted.")] = None,
         kind: ClipKind = "video", track: ClipTrack = 0, at: ClipAt = None, position_index: ClipIndex = None,
         edge: Annotated[Literal["start", "end"], Field(description="Which end of the clip.")] = "start",
-        alignment: Annotated[float, Field(ge=0, le=1, description="0 starts at the cut, 0.5 centers on it, 1 "
-                                                                  "ends at it.")] = 0.5,
+        alignment: Annotated[Annotated[float, Field(ge=0, le=1)] | None,
+                             Field(description="0 starts at the cut, 0.5 centers on it, 1 ends at it; 0.5 when "
+                                               "omitted.")] = None,
         single_sided: Annotated[bool, Field(description="Apply to this clip only, not across the "
                                                         "cut.")] = False,
+        remove: Annotated[bool, Field(description="Remove the transition at that edge instead; give only the "
+                                                  "clip and edge.")] = False,
         sequence: SequenceName = None, timeout: Timeout = 300) -> Added:
-    """Add a QE transition at the start or end of a clip. Aliases: cross_dissolve, film_dissolve,
-    dip_to_black, dip_to_white."""
+    """Add a QE transition at the start or end of a clip, or remove the one there. Aliases: cross_dissolve,
+    film_dissolve, dip_to_black, dip_to_white."""
     return await asyncio.to_thread(host.transition_add, sequence, kind, track, at, position_index, transition,
-                                   frames, edge, alignment, single_sided, timeout)
+                                   frames, edge, alignment, single_sided, timeout, remove)
 
 
 @mcp.tool(annotations=WRITES)
 async def premiere_media_replace(
-        item: Annotated[str, Field(description="Project item to repoint: media path or name.")],
+        item: Annotated[str, Field(description="Project item to repoint: media path, name or id.")],
         path: Annotated[str, Field(description="Absolute path of the new media; the same path refreshes it.")],
         timeout: Timeout = 300) -> Replaced:
     """Point a project item at a new file, or refresh it, so sequences show the new media; the result is
@@ -501,9 +545,11 @@ async def premiere_interchange(
                           Field(description="Export as FCP XML, AAF or OMF, or import an FCP XML.")],
         path: Annotated[str, Field(description="Absolute path of the file to write or import.")],
         replace: Annotated[bool, Field(description="Overwrite an existing file.")] = False,
-        audio_rate: Annotated[int, Field(ge=8000, le=192000, description="AAF and OMF audio sample rate in "
-                                                                         "Hz.")] = 48000,
-        bits: Annotated[Literal[16, 24], Field(description="AAF and OMF audio bit depth.")] = 16,
+        audio_rate: Annotated[Annotated[int, Field(ge=8000, le=192000)] | None,
+                              Field(description="AAF and OMF audio sample rate in Hz; 48000 when "
+                                                "omitted.")] = None,
+        bits: Annotated[Literal[16, 24] | None, Field(description="AAF and OMF audio bit depth; 16 when "
+                                                                  "omitted.")] = None,
         sequence: SequenceName = None, timeout: Timeout = 600) -> Interchange:
     """Export a sequence as FCP XML, AAF or OMF, or import an FCP XML into the project; the file or the
     new sequence is checked."""

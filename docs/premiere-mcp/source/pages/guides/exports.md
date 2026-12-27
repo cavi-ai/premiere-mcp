@@ -39,7 +39,8 @@ The result had `frames` 50, `expected_frames` 50 and `complete` true. `ffprobe` 
 video with AAC audio.
 
 `complete` is true when the frame count that `ffprobe` read from the file equals the length of the
-range. The export is judged by the report file, by no process holding the output open and by that
+range. A container that keeps no frame count is counted by its video packets; a file without video
+counts the frames its audio lasts at the sequence's rate. The export is judged by the report file, by no process holding the output open and by that
 frame count, not by the relay's answer: the relay can answer `timed out` while Premiere Pro keeps
 exporting.
 
@@ -50,9 +51,10 @@ bottom of the frame); a ProRes preset has no effect.
 ## Encode in Media Encoder
 
 `premiere_encode` takes the same `master`, `preset`, `range` and `replace`. It starts Media Encoder when it
-is not running, waits for it, queues the sequence and starts the batch. Premiere Pro stays free
-while the file renders. The call returns when the output exists, no process holds it open and
-`ffprobe` finds the expected frames.
+is not running, waits until it answers scripts, queues the sequence and starts the batch. Premiere Pro
+stays free while the file renders. The call returns when the output exists, no process holds it open and
+`ffprobe` finds the expected frames. A job Media Encoder fails ends the call with Media Encoder's
+message, and a range with nothing in it is refused before a job is queued.
 
 ## Stills
 
