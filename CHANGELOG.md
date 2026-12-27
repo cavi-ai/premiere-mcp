@@ -4,6 +4,8 @@ Versions come from git tags; a pull request adds its lines under Unreleased and 
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-26
+
 ### Fixed
 
 - The Premiere Pro demo opens on demand from the GitHub README and PyPI project description.
