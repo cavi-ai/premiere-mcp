@@ -3,13 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   workflow_dispatch:
 
 permissions: {}
@@ -30,23 +24,39 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # tags give the version and the documented release
+      - name: Detect documentation-only changes
+        id: changes
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          if [[ -n "$BASE" ]] && git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null &&
+            git diff --quiet --no-renames "$BASE" HEAD -- ':(exclude,glob)docs/**' ':(exclude,glob)**/*.md'; then
+            echo "docs-only=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.15"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changes.outputs.docs-only != 'true'
         with:
           node-version: "22"
       - name: Install FFmpeg
+        if: steps.changes.outputs.docs-only != 'true'
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
-      - run: uv sync --locked --dev
       - run: uv run --locked ruff check .
+        if: steps.changes.outputs.docs-only != 'true'
       - run: uv run --locked pytest -q
+        if: steps.changes.outputs.docs-only != 'true'
+      - name: Run documentation tests
+        if: steps.changes.outputs.docs-only == 'true'
+        run: uv run --locked pytest -q tests/test_docs.py
       - name: Build and verify the documentation
         run: |
           uv run --locked python -m scripts.docs.build
           uv run --locked python -m scripts.docs.verify
       - name: Resolve MCP Eval and Rust revisions
         id: evaluator
+        if: steps.changes.outputs.docs-only != 'true'
         shell: bash
         run: |
           read -r revision _ < <(git ls-remote --exit-code https://github.com/cavi-ai/mcp-eval refs/heads/main)
@@ -57,18 +67,20 @@ jobs:
           echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
       - name: Cache the MCP Eval installation
         id: evaluator-cache
+        if: steps.changes.outputs.docs-only != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/mcp-eval
           key: mcpeval-v1-${{ steps.evaluator.outputs.image }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.evaluator.outputs.rust-revision }}-${{ steps.evaluator.outputs.revision }}
       - name: Build MCP Eval from the resolved revision
-        if: steps.evaluator-cache.outputs.cache-hit != 'true'
+        if: steps.changes.outputs.docs-only != 'true' && steps.evaluator-cache.outputs.cache-hit != 'true'
         env:
           MCPEVAL_REVISION: ${{ steps.evaluator.outputs.revision }}
         run: |
           cargo install --locked --git https://github.com/cavi-ai/mcp-eval --rev "$MCPEVAL_REVISION" \
             --root "$RUNNER_TEMP/mcp-eval" mcpeval
       - name: Record MCP Eval provenance
+        if: steps.changes.outputs.docs-only != 'true'
         env:
           MCPEVAL_REVISION: ${{ steps.evaluator.outputs.revision }}
         run: |
@@ -81,9 +93,11 @@ jobs:
           mkdir -p .tmp/evals/evaluator
           cp "$RUNNER_TEMP/mcp-eval/.crates2.json" .tmp/evals/evaluator/cargo-install.json
       - run: npm run eval:protocol
+        if: steps.changes.outputs.docs-only != 'true'
       - run: npm run eval:core
+        if: steps.changes.outputs.docs-only != 'true'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.changes.outputs.docs-only != 'true'
         with:
           name: mcp-eval-reports
           path: |
